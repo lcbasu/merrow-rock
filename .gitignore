@@ -1,0 +1,12 @@
+node_modules/
+.wrangler/
+.dev.vars
+.dev.vars.*
+!.dev.vars.example
+.env
+*.log
+film/out/
+film/stills/
+film/node_modules/
+coverage/
+.DS_Store
