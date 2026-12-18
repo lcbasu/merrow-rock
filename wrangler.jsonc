@@ -26,12 +26,12 @@
     "LANGUAGE": "en-US",
     "PHONE_NUMBER": "",
     "MAX_CALLS_PER_CALLER": "6",
-    "MAX_CALLS_GLOBAL": "80",
+    "MAX_CALLS_GLOBAL": "40",
     "NEURON_BUDGET": "9000",
     "NEURON_SOFT_BUDGET": "6000",
     "SILENCE_MS": "8000",
     "WRAP_TURNS": "8",
-    "MAX_CALL_SECONDS": "420"
+    "MAX_CALL_SECONDS": "300"
   },
   "env": {
     // Used by the end-to-end tests and CI: no Workers AI (mock model), fast timers.
@@ -63,7 +63,7 @@
         "NEURON_SOFT_BUDGET": "6000",
         "SILENCE_MS": "1200",
         "WRAP_TURNS": "4",
-        "MAX_CALL_SECONDS": "420",
+        "MAX_CALL_SECONDS": "300",
         "WS_SECRET": "test-only-ws-secret",
         "HASH_SALT": "test-only-salt"
       }

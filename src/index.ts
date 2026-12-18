@@ -61,7 +61,7 @@ async function twiml(request: Request, env: Env, url: URL): Promise<Response> {
     key,
     {
       perCaller: num(env.MAX_CALLS_PER_CALLER, 6),
-      global: num(env.MAX_CALLS_GLOBAL, 80),
+      global: num(env.MAX_CALLS_GLOBAL, 40),
       neuronBudget: num(env.NEURON_BUDGET, 9000),
     },
     now,

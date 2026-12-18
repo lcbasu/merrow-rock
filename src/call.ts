@@ -189,7 +189,7 @@ export class CallSession extends DurableObject<Env> {
     s.turns++;
     const elapsed = (Date.now() - s.startedAt) / 1000;
     const wrap =
-      intent === "goodbye" || s.turns >= num(this.env.WRAP_TURNS, 8) || elapsed >= num(this.env.MAX_CALL_SECONDS, 420);
+      intent === "goodbye" || s.turns >= num(this.env.WRAP_TURNS, 8) || elapsed >= num(this.env.MAX_CALL_SECONDS, 300);
     return this.respond(wrap);
   }
 

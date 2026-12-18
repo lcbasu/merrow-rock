@@ -60,13 +60,13 @@ Everything runs inside the Workers AI free allocation (10,000 neurons a day).
 | Guard | Default |
 |---|---|
 | Calls per caller per UTC day | 6 |
-| Calls per UTC day, all callers | 80 |
+| Calls per UTC day, all callers | 40 |
 | Switch to the 8B model after | 6,000 neurons today |
 | Stop new calls after | 9,000 neurons today |
 | Turns per call before Wick wraps up | 8 |
-| Longest call | 7 minutes |
+| Longest call | 5 minutes |
 
-A capped call gets a short in-character `<Say>` and a hang-up, so no relay session or model call is started. A measured 5–7-turn call uses about 150–210 neurons, including the end-of-call memory step.
+A capped call gets a short in-character `<Say>` and a hang-up, so no relay session or model call is started. The global cap and call length also bound Twilio spend: Conversation Relay lists at $0.07 a minute plus about $0.0085 a minute for inbound US voice, so the worst case is about 200 minutes, roughly $16, a day. A measured 5–7-turn call uses about 150–210 neurons, including the end-of-call memory step.
 
 ### Privacy
 
