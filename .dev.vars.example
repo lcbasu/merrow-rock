@@ -1,0 +1,5 @@
+# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
+WS_SECRET=change-me-long-random
+HASH_SALT=change-me-long-random
+# Set to enforce X-Twilio-Signature on /twiml (recommended in production).
+# TWILIO_AUTH_TOKEN=

@@ -1,0 +1,72 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "merrow-rock",
+  "main": "src/index.ts",
+  "compatibility_date": "2025-11-01",
+  "observability": { "enabled": true },
+  "ai": { "binding": "AI" },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "merrow-rock",
+      "database_id": "16bffc2a-ee75-4ca2-bd66-241f0ea21eb7",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "CALLS", "class_name": "CallSession" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CallSession"] }],
+  "vars": {
+    "MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
+    "FALLBACK_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
+    "TTS_PROVIDER": "ElevenLabs",
+    // ElevenLabs "George": warm, older British storyteller.
+    "VOICE": "JBFqnCBsd6RMkjVDRZzb",
+    "LANGUAGE": "en-US",
+    "PHONE_NUMBER": "",
+    "MAX_CALLS_PER_CALLER": "6",
+    "MAX_CALLS_GLOBAL": "80",
+    "NEURON_BUDGET": "9000",
+    "NEURON_SOFT_BUDGET": "6000",
+    "SILENCE_MS": "8000",
+    "WRAP_TURNS": "8",
+    "MAX_CALL_SECONDS": "420"
+  },
+  "env": {
+    // Used by the end-to-end tests and CI: no Workers AI (mock model), fast timers.
+    "test": {
+      "name": "merrow-rock-test",
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "merrow-rock-test",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
+      "durable_objects": {
+        "bindings": [{ "name": "CALLS", "class_name": "CallSession" }]
+      },
+      "vars": {
+        "LLM_MODE": "mock",
+        "MOCK_TOKEN_MS": "40",
+        "MODEL": "mock",
+        "FALLBACK_MODEL": "mock",
+        "TTS_PROVIDER": "ElevenLabs",
+        "VOICE": "JBFqnCBsd6RMkjVDRZzb",
+        "LANGUAGE": "en-US",
+        "PHONE_NUMBER": "",
+        "MAX_CALLS_PER_CALLER": "4",
+        "MAX_CALLS_GLOBAL": "40",
+        "NEURON_BUDGET": "9000",
+        "NEURON_SOFT_BUDGET": "6000",
+        "SILENCE_MS": "1200",
+        "WRAP_TURNS": "4",
+        "MAX_CALL_SECONDS": "420",
+        "WS_SECRET": "test-only-ws-secret",
+        "HASH_SALT": "test-only-salt"
+      }
+    }
+  }
+}

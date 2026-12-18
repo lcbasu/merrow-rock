@@ -1,0 +1,450 @@
+// CallSession: one Durable Object per phone call. It speaks the Conversation Relay
+// WebSocket protocol (https://www.twilio.com/docs/voice/conversationrelay/websocket-messages):
+// Twilio sends setup / prompt / interrupt / dtmf / error; we stream back text tokens and
+// finally an end message. Uses the WebSocket Hibernation API, so the object can sleep
+// between turns and the state lives in its own storage.
+
+import { DurableObject } from "cloudflare:workers";
+import { type Env, num } from "./env";
+import { complete, type Hedged, hedge, type Msg, neurons, streamChat } from "./llm";
+import { addNeurons, applyOutcome, forgetCaller, loadCaller, neuronsToday, saveCaller } from "./memory";
+import { type CallerMemory, FILLERS, greeting, LINES, NEW_CALLER, pick, systemPrompt, wrapUpDirective } from "./story";
+import { classify, extractName, parseJsonObject, SpokenFilter, speechMs, tidy } from "./text";
+
+type Phase = "talk" | "ending" | "ended";
+
+interface CallState {
+  callSid: string;
+  key: string | null;
+  memory: CallerMemory;
+  history: Msg[];
+  turns: number;
+  gibberish: number;
+  silence: number;
+  phase: Phase;
+  startedAt: number;
+  model: string;
+  neurons: number;
+  forget: boolean;
+  finalized: boolean;
+  lastDigitAt: number;
+  alarm: "silence" | "end" | null;
+  ttft: number[];
+}
+
+type Incoming =
+  | { type: "setup"; callSid?: string; from?: string }
+  | { type: "prompt"; voicePrompt?: string; last?: boolean }
+  | { type: "interrupt"; utteranceUntilInterrupt?: string; durationUntilInterruptMs?: number }
+  | { type: "dtmf"; digit?: string }
+  | { type: "error"; description?: string };
+
+const HISTORY_WINDOW = 12;
+
+export class CallSession extends DurableObject<Env> {
+  private s: CallState | null = null;
+  /** The reply being generated right now (never persisted: a sleeping object generates nothing). */
+  private active: { id: number; cancel: () => void } | null = null;
+  private seq = 0;
+  /** Setup loads memory from D1; later messages wait for it so turns never race the greeting. */
+  private setupDone: Promise<void> | null = null;
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade") !== "websocket") return new Response("expected websocket", { status: 426 });
+    const pair = new WebSocketPair();
+    const [client, server] = [pair[0], pair[1]];
+    this.ctx.acceptWebSocket(server);
+    this.s = {
+      callSid: request.headers.get("x-call-sid") ?? "unknown",
+      key: request.headers.get("x-caller-key") || null,
+      memory: { ...NEW_CALLER },
+      history: [],
+      turns: 0,
+      gibberish: 0,
+      silence: 0,
+      phase: "talk",
+      startedAt: Date.now(),
+      model: this.env.MODEL,
+      neurons: 0,
+      forget: false,
+      finalized: false,
+      lastDigitAt: 0,
+      alarm: null,
+      ttft: [],
+    };
+    await this.save();
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  // ---------------------------------------------------------------- state
+
+  private async state(): Promise<CallState> {
+    if (!this.s) this.s = (await this.ctx.storage.get<CallState>("s")) ?? null;
+    if (!this.s) throw new Error("no call state");
+    return this.s;
+  }
+
+  private async save(): Promise<void> {
+    if (this.s) await this.ctx.storage.put("s", this.s);
+  }
+
+  private send(msg: Record<string, unknown>): void {
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.send(JSON.stringify(msg));
+      } catch {
+        // socket already closing
+      }
+    }
+  }
+
+  private async schedule(kind: "silence" | "end", inMs: number): Promise<void> {
+    const s = await this.state();
+    s.alarm = kind;
+    await this.ctx.storage.setAlarm(Date.now() + inMs);
+  }
+
+  private async clearAlarm(): Promise<void> {
+    const s = await this.state();
+    s.alarm = null;
+    await this.ctx.storage.deleteAlarm();
+  }
+
+  // ---------------------------------------------------------------- protocol
+
+  async webSocketMessage(_ws: WebSocket, raw: string | ArrayBuffer): Promise<void> {
+    let msg: Incoming;
+    try {
+      msg = JSON.parse(typeof raw === "string" ? raw : new TextDecoder().decode(raw)) as Incoming;
+    } catch {
+      return;
+    }
+    try {
+      if (msg.type !== "setup" && this.setupDone) await this.setupDone.catch(() => {});
+      switch (msg.type) {
+        case "setup":
+          this.setupDone = this.onSetup();
+          return await this.setupDone;
+        case "prompt":
+          if (msg.last === false) return; // partial transcript; wait for the final one
+          return await this.onPrompt(msg.voicePrompt ?? "");
+        case "interrupt":
+          return await this.onInterrupt(msg.utteranceUntilInterrupt ?? "");
+        case "dtmf":
+          return await this.onDigit(msg.digit ?? "");
+        case "error":
+          console.warn(JSON.stringify({ ev: "relay_error", description: msg.description }));
+          return;
+      }
+    } catch (err) {
+      console.error(JSON.stringify({ ev: "message_error", type: msg.type, error: String(err) }));
+    }
+  }
+
+  async webSocketClose(ws: WebSocket, code: number): Promise<void> {
+    await this.finalize();
+    try {
+      ws.close(code === 1005 ? 1000 : code, "bye");
+    } catch {
+      // already closed
+    }
+  }
+
+  async webSocketError(): Promise<void> {
+    await this.finalize();
+  }
+
+  private async onSetup(): Promise<void> {
+    const s = await this.state();
+    s.memory = await loadCaller(this.env.DB, s.key);
+    const spent = await neuronsToday(this.env.DB, Date.now());
+    if (spent >= num(this.env.NEURON_SOFT_BUDGET, 6000)) s.model = this.env.FALLBACK_MODEL;
+    // Twilio already spoke the welcome greeting from TwiML; seed it so the model knows.
+    const hello = greeting(s.memory);
+    s.history = [{ role: "assistant", content: hello }];
+    await this.schedule("silence", speechMs(hello) + num(this.env.SILENCE_MS, 8000));
+    await this.save();
+  }
+
+  private async onPrompt(utterance: string): Promise<void> {
+    const s = await this.state();
+    this.cancelActive();
+    if (s.phase !== "talk") return;
+    await this.clearAlarm();
+    s.silence = 0;
+
+    const intent = classify(utterance);
+    if (intent === "gibberish") {
+      s.gibberish++;
+      return this.speak(pick(LINES.crackle, s.gibberish - 1));
+    }
+    if (intent === "forget") {
+      s.forget = true;
+      return this.speak(LINES.forget, true);
+    }
+
+    const name = extractName(utterance);
+    if (name) s.memory.name = name;
+    s.history.push({ role: "user", content: tidy(utterance).slice(0, 400) });
+    s.turns++;
+    const elapsed = (Date.now() - s.startedAt) / 1000;
+    const wrap =
+      intent === "goodbye" || s.turns >= num(this.env.WRAP_TURNS, 8) || elapsed >= num(this.env.MAX_CALL_SECONDS, 420);
+    return this.respond(wrap);
+  }
+
+  private async onInterrupt(heard: string): Promise<void> {
+    const s = await this.state();
+    this.cancelActive();
+    // Keep only what the caller actually heard, so Wick never "remembers" saying the rest.
+    for (let i = s.history.length - 1; i >= 0; i--) {
+      const m = s.history[i];
+      if (m?.role !== "assistant") continue;
+      const kept = tidy(heard);
+      if (kept) m.content = `${kept}...`;
+      else s.history.splice(i, 1);
+      break;
+    }
+    if (s.phase === "ending") await this.schedule("end", 1200);
+    else await this.clearAlarm();
+    await this.save();
+  }
+
+  private async onDigit(digit: string): Promise<void> {
+    const s = await this.state();
+    const now = Date.now();
+    if (s.phase !== "talk" || !/^[0-9*#]$/.test(digit) || now - s.lastDigitAt < 1500) return;
+    s.lastDigitAt = now;
+    this.cancelActive();
+    await this.clearAlarm();
+    const rings = /[1-9]/.test(digit) ? Number(digit) : 1;
+    s.history.push({
+      role: "user",
+      content: `(The caller pressed ${digit} on their phone keypad, and out on Merrow Rock the old signal bell rang ${rings === 1 ? "once" : `${rings} times`}.)`,
+    });
+    s.turns++;
+    return this.respond(s.turns >= num(this.env.WRAP_TURNS, 8));
+  }
+
+  async alarm(): Promise<void> {
+    const s = await this.state();
+    const kind = s.alarm;
+    s.alarm = null;
+    if (kind === "end") return this.hangUp("goodbye");
+    if (kind !== "silence" || s.phase !== "talk" || this.active) return this.save();
+    s.silence++;
+    if (s.silence >= 3) return this.speak(LINES.lostLine, true);
+    return this.speak(pick(LINES.nudge, s.silence - 1));
+  }
+
+  // ---------------------------------------------------------------- speaking
+
+  private cancelActive(): void {
+    if (this.active) {
+      this.active.cancel();
+      this.active = null;
+    }
+  }
+
+  /** A fixed line (no model call): one text message with last=true. */
+  private async speak(text: string, thenEnd = false): Promise<void> {
+    const s = await this.state();
+    this.send({ type: "text", token: text, last: true });
+    s.history.push({ role: "assistant", content: text });
+    if (thenEnd) {
+      s.phase = "ending";
+      await this.schedule("end", speechMs(text) + 400);
+    } else {
+      await this.schedule("silence", speechMs(text) + num(this.env.SILENCE_MS, 8000));
+    }
+    await this.save();
+  }
+
+  /** Stream a model reply token by token, the way Conversation Relay wants it. */
+  private async respond(wrap: boolean): Promise<void> {
+    const s = await this.state();
+    if (wrap) s.phase = "ending";
+    const messages: Msg[] = [
+      { role: "system", content: systemPrompt(s.memory, s.turns) },
+      ...s.history.slice(-HISTORY_WINDOW),
+    ];
+    if (wrap) messages.push({ role: "system", content: wrapUpDirective(s.memory) });
+
+    const id = ++this.seq;
+    const opts = { maxTokens: wrap ? 110 : 90, temperature: 0.8 };
+    const fallbackModel = this.env.FALLBACK_MODEL;
+    const stream: Hedged = hedge(
+      () => streamChat(this.env, s.model, messages, opts),
+      () => streamChat(this.env, fallbackModel, messages, opts),
+      s.model === fallbackModel ? 60_000 : num(this.env.HEDGE_MS, 1500),
+    );
+    this.active = { id, cancel: () => stream.cancel() };
+    const reply: Msg = { role: "assistant", content: "" };
+    s.history.push(reply);
+
+    const t0 = Date.now();
+    const filter = new SpokenFilter();
+    let text = "";
+    let failed = false;
+    // A slow model never leaves dead air: after FILLER_MS Wick says a short "Hmm." first.
+    const filler = setTimeout(
+      () => {
+        if (this.active?.id !== id || text) return;
+        text = pick(FILLERS, s.turns);
+        reply.content = text;
+        s.ttft.push(Date.now() - t0);
+        this.send({ type: "text", token: text, last: false });
+      },
+      num(this.env.FILLER_MS, 1100),
+    );
+    let modelFirst = 0;
+    try {
+      for await (const token of stream.tokens) {
+        if (this.active?.id !== id) break;
+        const clean = filter.push(token);
+        if (!clean) continue;
+        if (!text.trim() && !clean.trim()) continue;
+        if (!modelFirst) {
+          modelFirst = Date.now() - t0;
+          clearTimeout(filler);
+          console.log(JSON.stringify({ ev: "ttft", ms: modelFirst, model: stream.winner(), call: s.callSid }));
+          if (!text) s.ttft.push(modelFirst);
+        }
+        text += clean;
+        reply.content = text;
+        this.send({ type: "text", token: clean, last: false });
+      }
+    } catch (err) {
+      failed = true;
+      console.error(JSON.stringify({ ev: "llm_error", error: String(err), call: s.callSid }));
+    }
+    clearTimeout(filler);
+    const u = stream.usages();
+    const spent = neurons(s.model, u.primary) + (u.fallback ? neurons(fallbackModel, u.fallback) : 0);
+
+    if (this.active?.id !== id) {
+      // Barged in: onInterrupt (or a newer prompt) already owns the history.
+      s.neurons += spent;
+      return this.save();
+    }
+    this.active = null;
+    s.neurons += spent;
+
+    const isFiller = (FILLERS as readonly string[]).includes(text);
+    if (failed || !text.trim() || isFiller) {
+      const fallback = wrap ? LINES.lostLine : LINES.modelDown;
+      this.send({ type: "text", token: (text ? " " : "") + fallback, last: true });
+      text = `${text} ${fallback}`;
+    } else {
+      this.send({ type: "text", token: "", last: true });
+    }
+    reply.content = tidy(text);
+
+    if (s.phase === "ending") await this.schedule("end", speechMs(text) + 500);
+    else await this.schedule("silence", speechMs(text) + num(this.env.SILENCE_MS, 8000));
+    await this.save();
+  }
+
+  private async hangUp(reason: string): Promise<void> {
+    const s = await this.state();
+    if (s.phase === "ended") return;
+    s.phase = "ended";
+    this.send({ type: "end", handoffData: JSON.stringify({ reason, turns: s.turns }) });
+    await this.save();
+    await this.finalize();
+    for (const ws of this.ctx.getWebSockets()) {
+      try {
+        ws.close(1000, "call ended");
+      } catch {
+        // already closed
+      }
+    }
+  }
+
+  // ---------------------------------------------------------------- memory
+
+  /** Once per call: write what Wick learned, move the story on, and record spend. */
+  private async finalize(): Promise<void> {
+    const s = await this.state().catch(() => null);
+    if (!s || s.finalized) return;
+    s.finalized = true;
+    this.cancelActive();
+    await this.ctx.storage.deleteAlarm();
+    await this.save();
+    const now = Date.now();
+    try {
+      if (s.key && s.forget) {
+        await forgetCaller(this.env.DB, s.key);
+      } else if (s.key) {
+        let facts: string[] = [];
+        let keepsakes: string[] = [];
+        let summary: string | null = null;
+        let name = s.memory.name;
+        if (s.turns > 0) {
+          const extracted = await this.extract(s);
+          facts = extracted.facts;
+          keepsakes = extracted.keepsakes;
+          summary = extracted.summary;
+          name = name ?? extracted.name;
+        }
+        const before = await loadCaller(this.env.DB, s.key);
+        const next = applyOutcome(before, { name, facts, keepsakes, summary, advance: s.turns >= 3 });
+        await saveCaller(this.env.DB, s.key, next, now);
+      }
+      if (s.neurons > 0) await addNeurons(this.env.DB, now, s.neurons);
+      console.log(
+        JSON.stringify({
+          ev: "call_end",
+          call: s.callSid,
+          turns: s.turns,
+          neurons: Math.round(s.neurons),
+          ttft: s.ttft,
+          seconds: Math.round((now - s.startedAt) / 1000),
+        }),
+      );
+    } catch (err) {
+      console.error(JSON.stringify({ ev: "finalize_error", error: String(err), call: s.callSid }));
+    }
+    await this.ctx.storage.deleteAll();
+    this.s = null;
+  }
+
+  private async extract(
+    s: CallState,
+  ): Promise<{ name: string | null; facts: string[]; keepsakes: string[]; summary: string | null }> {
+    const transcript = s.history
+      .filter((m) => m.role !== "system")
+      .map((m) => `${m.role === "user" ? "Caller" : "Wick"}: ${m.content}`)
+      .join("\n")
+      .slice(-6000);
+    try {
+      const { text, usage } = await complete(
+        this.env,
+        s.model,
+        [
+          {
+            role: "system",
+            content:
+              'You read a phone call between Wick, a lighthouse-keeper story character, and a caller. Reply with JSON only, no prose, with exactly these keys: "name" (the caller\'s first name, or null), "facts" (list of up to 3 short phrases about the caller\'s own real life that Wick could kindly ask about next time; [] if they shared none), "keepsakes" (list of up to 2 things the caller named or decided in the story, each a short phrase such as "<name> the puffin" or "<what they decided>"; [] if none), "summary" (one sentence addressed to Wick as "you", saying what happened on this call). Use only what the caller actually said. Never invent anything and never mention what was not said.',
+          },
+          { role: "user", content: transcript },
+        ],
+        220,
+      );
+      s.neurons += neurons(s.model, usage);
+      const j = parseJsonObject(text) ?? {};
+      const list = (v: unknown, n: number) =>
+        Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 1).slice(0, n) : [];
+      const name = typeof j.name === "string" && /^[\p{L}' -]{2,24}$/u.test(j.name) ? j.name : null;
+      return {
+        name,
+        facts: list(j.facts, 3),
+        keepsakes: list(j.keepsakes, 2),
+        summary: typeof j.summary === "string" ? j.summary.slice(0, 240) : null,
+      };
+    } catch (err) {
+      console.error(JSON.stringify({ ev: "extract_error", error: String(err) }));
+      return { name: null, facts: [], keepsakes: [], summary: null };
+    }
+  }
+}
