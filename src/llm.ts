@@ -170,7 +170,11 @@ function mockReply(messages: Msg[]): string {
   const recall = facts ? ` I remember you said ${facts.split(";")[0]?.trim()}.` : "";
   const greet = name ? `Lovely to hear you, ${name}.` : "Lovely to hear a voice out here.";
   const echo = last.replace(/[^\p{L}\p{N}\s']/gu, "").slice(0, 60);
-  return `${greet}${recall} You said ${echo}, and the wind's picking up over Merrow Rock while Old Bess burns bright. What should we do next?`;
+  const step = /Story step for this reply[^:]*: ([^\n]*)/.exec(system)?.[1] ?? "";
+  const ask = /puffin/i.test(step)
+    ? "There's a soaked little puffin in the lamp room. Would you like to name it for me?"
+    : "What should we do next?";
+  return `${greet}${recall} You said ${echo}, and the wind's picking up over Merrow Rock while Old Bess burns bright. ${ask}`;
 }
 
 function mockStream(messages: Msg[], tokenMs: number, firstDelayMs = 0): StreamResult {
@@ -198,7 +202,12 @@ function mockStream(messages: Msg[], tokenMs: number, firstDelayMs = 0): StreamR
 }
 
 function mockExtract(messages: Msg[]): string {
-  const transcript = messages.map((m) => m.content).join("\n");
+  const transcript = messages
+    .map((m) => m.content)
+    .join("\n")
+    .split("\n")
+    .filter((l) => l.startsWith("Caller:"))
+    .join("\n");
   const facts: string[] = [];
   const re = /Caller: (?:i|I) (have|am|like|love|work|study|live)\s+([^.\n]{3,60})/g;
   for (const m of transcript.matchAll(re)) facts.push(`they ${m[1]} ${m[2]}`.trim());

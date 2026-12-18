@@ -87,6 +87,29 @@ export async function saveCaller(db: D1Database, key: string, m: CallerMemory, n
     .run();
 }
 
+export interface Progress {
+  name?: string | null;
+  facts?: string[];
+  keepsakes?: string[];
+}
+
+/**
+ * Mid-call save: merges what Wick has learned so far into the caller's row without touching
+ * the call count or chapter (those move once, at the end of the call). Idempotent: merging the
+ * same facts twice changes nothing, so the end-of-call save can safely repeat them.
+ */
+export async function saveProgress(db: D1Database, key: string, p: Progress, now: number): Promise<CallerMemory> {
+  const m = await loadCaller(db, key);
+  const next: CallerMemory = {
+    ...m,
+    name: p.name ?? m.name,
+    facts: mergeList(m.facts, p.facts ?? [], MAX_FACTS),
+    keepsakes: mergeList(m.keepsakes, p.keepsakes ?? [], MAX_KEEPSAKES),
+  };
+  await saveCaller(db, key, next, now);
+  return next;
+}
+
 export async function forgetCaller(db: D1Database, key: string): Promise<void> {
   await db.prepare("DELETE FROM callers WHERE id = ?").bind(key).run();
 }

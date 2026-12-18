@@ -122,6 +122,8 @@ export function relayTwiml(o: RelayOptions): string {
     interruptible: "any",
     interruptSensitivity: "medium",
     ignoreBackchannel: "true",
+    // Drop transcript words that match Wick's own speech (speakerphone echo).
+    echoPromptFiltering: "true",
     dtmfDetection: "true",
     hints: o.hints,
   };

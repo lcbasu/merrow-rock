@@ -151,7 +151,8 @@ export const NEW_CALLER: CallerMemory = {
  * Object rebuilds the same string to seed the conversation history.
  */
 export function greeting(m: CallerMemory): string {
-  if (m.calls === 0) {
+  // A name saved mid-call counts as known, even if that call never finished cleanly.
+  if (m.calls === 0 && !m.name) {
     return "Hello? Hello! Goodness, this old telephone hasn't rung in eleven years. You've reached Merrow Rock lighthouse, I'm Wick, the keeper. Who have I got on the line?";
   }
   const who = m.name ? `${m.name}! You rang back!` : "It's you again, my friend from the far shore!";
