@@ -1,0 +1,225 @@
+#!/usr/bin/env node
+// End-to-end: boots `wrangler dev --env test` (mock model, local D1, real Durable Objects)
+// and plays whole phone calls through the Conversation Relay simulator.
+//   npm run test:e2e                     # boots wrangler itself
+//   E2E_BASE=http://localhost:8788 npm run test:e2e   # against a server you started
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { rmSync } from "node:fs";
+import http from "node:http";
+import path from "node:path";
+import { dial } from "../../sim/relay.mjs";
+
+const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
+const port = 8788;
+let base = process.env.E2E_BASE;
+let server = null;
+
+const run = Math.floor(Math.random() * 9000 + 1000);
+const num = (n) => `+1555${run}${String(n).padStart(3, "0")}`;
+
+async function boot() {
+  const persist = path.join(root, ".wrangler", "e2e");
+  rmSync(persist, { recursive: true, force: true });
+  const wr = path.join(root, "node_modules", ".bin", "wrangler");
+  const env = { ...process.env, WRANGLER_HIDE_BANNER: "true", WRANGLER_SEND_METRICS: "false", CI: "1" };
+  execFileSync(wr, ["d1", "migrations", "apply", "DB", "--local", "--env", "test", "--persist-to", persist], {
+    cwd: root,
+    env,
+    stdio: "ignore",
+  });
+  server = spawn(
+    wr,
+    ["dev", "--env", "test", "--port", String(port), "--persist-to", persist, "--show-interactive-dev-session=false"],
+    {
+      cwd: root,
+      env,
+      stdio: ["ignore", "pipe", "pipe"],
+    },
+  );
+  let log = "";
+  server.stdout.on("data", (d) => {
+    log += d;
+  });
+  server.stderr.on("data", (d) => {
+    log += d;
+  });
+  base = `http://localhost:${port}`;
+  for (let i = 0; i < 120; i++) {
+    try {
+      const r = await fetch(`${base}/health`);
+      if (r.ok) return;
+    } catch {}
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  throw new Error(`wrangler dev did not start:\n${log}`);
+}
+
+const results = [];
+async function test(name, fn) {
+  const t0 = performance.now();
+  try {
+    const info = await fn();
+    results.push({ name, ok: true, ms: performance.now() - t0, info });
+    console.log(`  ok   ${name}${info ? ` (${info})` : ""}`);
+  } catch (err) {
+    results.push({ name, ok: false, ms: performance.now() - t0, err });
+    console.log(`  FAIL ${name}\n       ${err.stack ?? err}`);
+  }
+}
+
+const ttfts = [];
+const track = (r) => {
+  if (r.ttftMs != null) ttfts.push(r.ttftMs);
+  return r;
+};
+
+async function main() {
+  if (!base) await boot();
+  console.log(`e2e against ${base}`);
+
+  await test("health and TwiML shape", async () => {
+    const h = await (await fetch(`${base}/health`)).json();
+    assert.equal(h.ok, true);
+    const call = await dial(base, { from: num(99) });
+    assert.match(call.twiml, /<Connect><ConversationRelay /);
+    assert.match(call.twiml, /url="ws:\/\/localhost:\d+\/ws\?t=/);
+    assert.match(call.twiml, /interruptible="any"/);
+    assert.match(call.twiml, /dtmfDetection="true"/);
+    assert.match(call.twiml, /ttsProvider="ElevenLabs"/);
+    call.hangup();
+  });
+
+  await test("/ws rejects a forged token", async () => {
+    const status = await new Promise((resolve) => {
+      const req = http.get(`${base}/ws?t=abc.def`, {
+        headers: {
+          Connection: "Upgrade",
+          Upgrade: "websocket",
+          "Sec-WebSocket-Version": "13",
+          "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ==",
+        },
+      });
+      req.on("response", (res) => resolve(res.statusCode));
+      req.on("upgrade", () => resolve(101));
+      req.on("error", () => resolve(0));
+    });
+    assert.equal(status, 401);
+  });
+
+  await test("scripted multi-turn call ends with a cliffhanger", async () => {
+    const call = await dial(base, { from: num(1) });
+    assert.match(call.greeting, /hasn't rung in eleven years/);
+    const a = track(await call.ask("Hello there, my name is Asha."));
+    assert.match(a.text, /Asha/);
+    track(await call.ask("I have a maths exam on Friday."));
+    track(await call.ask("Let's call the puffin Pebble."));
+    const last = track(await call.ask("Tell me more about the island."));
+    assert.match(last.text, /Ring me back tomorrow/);
+    const end = await call.waitEnd();
+    assert.equal(end.type, "end");
+    assert.equal(JSON.parse(end.handoffData).reason, "goodbye");
+    await call.waitClosed();
+    return `${4} turns`;
+  });
+
+  await test("second call: Wick remembers name, puffin, and the exam", async () => {
+    const call = await dial(base, { from: num(1) });
+    assert.match(call.greeting, /^Asha! You rang back!/);
+    assert.match(call.greeting, /Pebble the puffin says hello/);
+    assert.match(call.greeting, /fog/); // story moved on to chapter 2
+    const r = track(await call.ask("Hello again Wick!"));
+    assert.match(r.text, /Asha/);
+    assert.match(r.text, /maths exam on Friday/);
+    call.hangup();
+    await call.waitClosed();
+  });
+
+  await test("barge-in keeps only what the caller heard", async () => {
+    const call = await dial(base, { from: num(2) });
+    call.say("Tell me about the storm, Wick.");
+    const heard = await call.bargeIn(3);
+    assert.ok(heard.split(/\s+/).length >= 3);
+    await new Promise((r) => setTimeout(r, 300));
+    call.drain();
+    const r = track(await call.ask("Sorry, what did you say?"));
+    assert.ok(r.text.includes(heard), `expected "${heard}" in "${r.text}"`);
+    assert.ok(!r.text.includes("Old Bess burns bright"), "history must not keep unspoken words");
+    call.hangup();
+    return `heard "${heard}"`;
+  });
+
+  await test("gibberish gets a crackly-line reply without the model", async () => {
+    const call = await dial(base, { from: num(3) });
+    const r = await call.ask("uh uh hmm");
+    assert.match(r.text, /line crackled|half of that|chewing up the line/);
+    assert.ok(r.ttftMs < 500, `canned reply should be instant, got ${r.ttftMs}`);
+    call.hangup();
+    return `${r.ttftMs.toFixed(0)} ms`;
+  });
+
+  await test("keypad press rings the signal bell", async () => {
+    const call = await dial(base, { from: num(4) });
+    call.press("3");
+    const r = track(await call.reply());
+    assert.ok(r.text.length > 10);
+    call.hangup();
+  });
+
+  await test("silence: two nudges, then a warm goodbye and hang-up", async () => {
+    const call = await dial(base, { from: num(5) });
+    const n1 = await call.reply(30000);
+    assert.match(n1.text, /still there/i);
+    const n2 = await call.reply(30000);
+    assert.match(n2.text, /Still with me/);
+    const bye = await call.reply(30000);
+    assert.match(bye.text, /storm's taken the line/);
+    const end = await call.waitEnd(20000);
+    assert.equal(end.type, "end");
+  });
+
+  await test("'forget me' erases the caller", async () => {
+    let call = await dial(base, { from: num(6) });
+    await call.ask("My name is Theo.");
+    call.hangup();
+    await call.waitClosed();
+    call = await dial(base, { from: num(6) });
+    assert.match(call.greeting, /^Theo!/);
+    const r = await call.ask("Please forget me.");
+    assert.match(r.text, /tide wash it all away/);
+    await call.waitEnd();
+    await call.waitClosed();
+    call = await dial(base, { from: num(6) });
+    assert.match(call.greeting, /hasn't rung in eleven years/);
+    call.hangup();
+  });
+
+  await test("per-caller daily cap answers with <Say> and no relay session", async () => {
+    // MAX_CALLS_PER_CALLER=4 in the test env; number 7 calls five times.
+    for (let i = 0; i < 4; i++) {
+      const c = await dial(base, { from: num(7) });
+      assert.ok(!c.rejected);
+      c.hangup();
+    }
+    const fifth = await dial(base, { from: num(7) });
+    assert.equal(fifth.rejected, true);
+    assert.match(fifth.say, /rung a lot today/);
+  });
+
+  const failed = results.filter((r) => !r.ok);
+  const s = [...ttfts].sort((a, b) => a - b);
+  console.log(
+    `\n${results.length - failed.length}/${results.length} passed. First token (mock model, local): median ${s[Math.floor(s.length / 2)]?.toFixed(0)} ms over ${s.length} turns.`,
+  );
+  return failed.length;
+}
+
+let code = 1;
+try {
+  code = (await main()) ? 1 : 0;
+} catch (err) {
+  console.error(err);
+} finally {
+  server?.kill("SIGTERM");
+}
+process.exit(code);
