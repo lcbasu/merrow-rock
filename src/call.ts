@@ -7,9 +7,29 @@
 import { DurableObject } from "cloudflare:workers";
 import { type Env, num } from "./env";
 import { complete, type Hedged, hedge, type Msg, neurons, streamChat } from "./llm";
-import { addNeurons, applyOutcome, forgetCaller, loadCaller, neuronsToday, saveCaller } from "./memory";
+import {
+  addNeurons,
+  applyOutcome,
+  forgetCaller,
+  loadCaller,
+  neuronsToday,
+  type Progress,
+  saveCaller,
+  saveProgress,
+} from "./memory";
 import { type CallerMemory, FILLERS, greeting, LINES, NEW_CALLER, pick, systemPrompt, wrapUpDirective } from "./story";
-import { classify, extractName, parseJsonObject, SpokenFilter, speechMs, tidy } from "./text";
+import {
+  classify,
+  echoOverlap,
+  extractName,
+  extractPuffinName,
+  isBackchannel,
+  nameCutOff,
+  parseJsonObject,
+  SpokenFilter,
+  speechMs,
+  tidy,
+} from "./text";
 
 type Phase = "talk" | "ending" | "ended";
 
@@ -32,6 +52,21 @@ interface CallState {
   /** Hard stop for the whole call (epoch ms), whatever is happening: bounds Twilio spend. */
   hardEndAt: number;
   ttft: number[];
+  /** Estimated time Wick's last reply finishes playing (TTS lags token streaming). */
+  speakingUntil: number;
+  /** Wick's last full reply, and whether it streamed to the end (not cancelled). */
+  lastReply: string;
+  lastReplyComplete: boolean;
+  /** The last barge-in: lets a false interrupt (echo, "uh-huh") resume instead of derailing. */
+  lastInterrupt: { at: number; full: string; heard: string } | null;
+  /** The caller ended a turn on "my name is": the next prompt probably starts with the name. */
+  awaitingName: boolean;
+  /** Turn at which the last mid-call memory extraction ran. */
+  extractedAtTurn: number;
+  /** What has already been written to D1 this call. */
+  saved: { name: string | null; keepsakes: string[] };
+  /** Counters for the end-of-call log (no transcript text). */
+  stats: { prompts: number; echoes: number; resumes: number; backchannel: number; gibberish: number };
 }
 
 type Incoming =
@@ -48,6 +83,8 @@ export class CallSession extends DurableObject<Env> {
   /** The reply being generated right now (never persisted: a sleeping object generates nothing). */
   private active: { id: number; cancel: () => void } | null = null;
   private seq = 0;
+  /** Background memory writes; finalize waits for them so nothing is lost on hang-up. */
+  private bg: Promise<void> = Promise.resolve();
   /** Setup loads memory from D1; later messages wait for it so turns never race the greeting. */
   private setupDone: Promise<void> | null = null;
 
@@ -74,6 +111,14 @@ export class CallSession extends DurableObject<Env> {
       alarm: null,
       hardEndAt: Date.now() + num(this.env.HARD_MAX_CALL_SECONDS, 360) * 1000,
       ttft: [],
+      speakingUntil: 0,
+      lastReply: "",
+      lastReplyComplete: false,
+      lastInterrupt: null,
+      awaitingName: false,
+      extractedAtTurn: 0,
+      saved: { name: null, keepsakes: [] },
+      stats: { prompts: 0, echoes: 0, resumes: 0, backchannel: 0, gibberish: 0 },
     };
     await this.save();
     return new Response(null, { status: 101, webSocket: client });
@@ -174,20 +219,75 @@ export class CallSession extends DurableObject<Env> {
     // Twilio already spoke the welcome greeting from TwiML; seed it so the model knows.
     const hello = greeting(s.memory);
     s.history = [{ role: "assistant", content: hello }];
+    s.lastReply = hello;
+    s.lastReplyComplete = true;
+    s.speakingUntil = Date.now() + speechMs(hello);
     await this.schedule("silence", speechMs(hello) + num(this.env.SILENCE_MS, 8000));
     await this.save();
   }
 
   private async onPrompt(utterance: string): Promise<void> {
     const s = await this.state();
-    this.cancelActive();
     if (s.phase !== "talk") return;
+    const now = Date.now();
+    s.stats.prompts++;
+    const intent = classify(utterance);
+    const words = utterance.trim().split(/\s+/).filter(Boolean).length;
+    const wickSpeaking = now < s.speakingUntil;
+    const overlap = echoOverlap(utterance, s.lastReply);
+    const echo = overlap >= 0.7;
+    const backchannel = isBackchannel(utterance);
+    const recent = s.lastInterrupt && now - s.lastInterrupt.at < 5000 ? s.lastInterrupt : null;
+    console.log(
+      JSON.stringify({
+        ev: "prompt",
+        call: s.callSid,
+        turn: s.turns,
+        words,
+        intent,
+        wickSpeaking,
+        sinceInterruptMs: recent ? now - recent.at : null,
+        overlap: Math.round(overlap * 100) / 100,
+        backchannel,
+        ...(this.env.DEBUG_TRANSCRIPTS === "1" ? { text: utterance.slice(0, 200) } : {}),
+      }),
+    );
+
+    // A false barge-in: Wick's own voice (speakerphone echo), an "uh-huh", or line noise cut him
+    // off. Finish his sentence instead of answering it.
+    if (recent && (echo || backchannel || intent === "gibberish")) {
+      const rest = recent.full.slice(recent.heard.length).trim();
+      if (rest && recent.full.startsWith(recent.heard)) {
+        this.cancelActive();
+        s.stats.resumes++;
+        s.lastInterrupt = null;
+        const last = [...s.history].reverse().find((m) => m.role === "assistant");
+        if (last) last.content = recent.full;
+        await this.clearAlarm();
+        this.send({ type: "text", token: rest, last: true });
+        s.speakingUntil = now + speechMs(rest);
+        s.lastReply = recent.full;
+        await this.schedule("silence", speechMs(rest) + num(this.env.SILENCE_MS, 8000));
+        return this.save();
+      }
+    }
+    // Wick hearing himself, with no interruption to repair: not a turn at all.
+    if (echo) {
+      s.stats.echoes++;
+      return this.save();
+    }
+    // "Mm-hm" while Wick is still talking is listening, not a turn.
+    if (backchannel && wickSpeaking) {
+      s.stats.backchannel++;
+      return this.save();
+    }
+
+    this.cancelActive();
     await this.clearAlarm();
     s.silence = 0;
-
-    const intent = classify(utterance);
     if (intent === "gibberish") {
       s.gibberish++;
+      s.stats.gibberish++;
       return this.speak(pick(LINES.crackle, s.gibberish - 1));
     }
     if (intent === "forget") {
@@ -195,11 +295,30 @@ export class CallSession extends DurableObject<Env> {
       return this.speak(LINES.forget, true);
     }
 
-    const name = extractName(utterance);
-    if (name) s.memory.name = name;
+    // Learn what we can right away and save it now, not only when the call ends.
+    const lastWick = s.lastReply;
+    const name = extractName(utterance, s.awaitingName ? "what's your name" : lastWick);
+    s.awaitingName = !name && nameCutOff(utterance);
+    const puffin = s.memory.chapter === 0 ? extractPuffinName(utterance, lastWick) : null;
+    const progress: Progress = {};
+    if (name && name !== s.memory.name) {
+      s.memory.name = name;
+      progress.name = name;
+    }
+    if (puffin) {
+      const k = `${puffin} the puffin`;
+      if (!s.memory.keepsakes.includes(k)) s.memory.keepsakes = [k, ...s.memory.keepsakes];
+      progress.keepsakes = [k];
+    }
+    if (progress.name || progress.keepsakes) this.persist(s, progress, "heuristic");
+
     s.history.push({ role: "user", content: tidy(utterance).slice(0, 400) });
     s.turns++;
-    const elapsed = (Date.now() - s.startedAt) / 1000;
+    if (s.turns - s.extractedAtTurn >= 3) {
+      s.extractedAtTurn = s.turns;
+      this.midCallExtract(s);
+    }
+    const elapsed = (now - s.startedAt) / 1000;
     const wrap =
       intent === "goodbye" || s.turns >= num(this.env.WRAP_TURNS, 8) || elapsed >= num(this.env.MAX_CALL_SECONDS, 300);
     return this.respond(wrap);
@@ -207,12 +326,26 @@ export class CallSession extends DurableObject<Env> {
 
   private async onInterrupt(heard: string): Promise<void> {
     const s = await this.state();
+    const wasStreaming = !!this.active;
     this.cancelActive();
+    const now = Date.now();
+    s.speakingUntil = now;
     // Keep only what the caller actually heard, so Wick never "remembers" saying the rest.
     for (let i = s.history.length - 1; i >= 0; i--) {
       const m = s.history[i];
       if (m?.role !== "assistant") continue;
       const kept = tidy(heard);
+      // Remember the full line so a false interrupt (echo, "uh-huh") can finish it.
+      s.lastInterrupt =
+        s.lastReplyComplete && !wasStreaming && kept ? { at: now, full: tidy(m.content), heard: kept } : null;
+      console.log(
+        JSON.stringify({
+          ev: "interrupt",
+          call: s.callSid,
+          heardWords: kept ? kept.split(" ").length : 0,
+          wasStreaming,
+        }),
+      );
       if (kept) m.content = `${kept}...`;
       else s.history.splice(i, 1);
       break;
@@ -268,6 +401,9 @@ export class CallSession extends DurableObject<Env> {
     const s = await this.state();
     this.send({ type: "text", token: text, last: true });
     s.history.push({ role: "assistant", content: text });
+    s.lastReply = text;
+    s.lastReplyComplete = true;
+    s.speakingUntil = Date.now() + speechMs(text);
     if (thenEnd) {
       s.phase = "ending";
       await this.schedule("end", speechMs(text) + 400);
@@ -298,6 +434,7 @@ export class CallSession extends DurableObject<Env> {
     this.active = { id, cancel: () => stream.cancel() };
     const reply: Msg = { role: "assistant", content: "" };
     s.history.push(reply);
+    s.lastReplyComplete = false;
 
     const t0 = Date.now();
     const filter = new SpokenFilter();
@@ -356,6 +493,9 @@ export class CallSession extends DurableObject<Env> {
       this.send({ type: "text", token: "", last: true });
     }
     reply.content = tidy(text);
+    s.lastReply = reply.content;
+    s.lastReplyComplete = true;
+    s.speakingUntil = Date.now() + speechMs(text);
 
     if (s.phase === "ending") await this.schedule("end", speechMs(text) + 500);
     else await this.schedule("silence", speechMs(text) + num(this.env.SILENCE_MS, 8000));
@@ -380,6 +520,58 @@ export class CallSession extends DurableObject<Env> {
 
   // ---------------------------------------------------------------- memory
 
+  /** Queue a mid-call D1 write. Never blocks the conversation; finalize waits for the queue. */
+  private persist(s: CallState, p: Progress, source: string): void {
+    this.bg = this.bg.then(() => this.writeProgress(s, p, source));
+  }
+
+  private async writeProgress(s: CallState, p: Progress, source: string): Promise<void> {
+    const key = s.key;
+    if (!key) return;
+    try {
+      const m = await saveProgress(this.env.DB, key, p, Date.now());
+      s.saved = { name: m.name, keepsakes: m.keepsakes };
+      console.log(
+        JSON.stringify({
+          ev: "memory_write",
+          ok: true,
+          phase: "mid-call",
+          source,
+          call: s.callSid,
+          caller: key.slice(0, 8),
+          name: !!p.name,
+          facts: p.facts?.length ?? 0,
+          keepsakes: p.keepsakes?.length ?? 0,
+        }),
+      );
+    } catch (err) {
+      console.error(
+        JSON.stringify({
+          ev: "memory_write",
+          ok: false,
+          phase: "mid-call",
+          source,
+          call: s.callSid,
+          error: String(err),
+        }),
+      );
+    }
+  }
+
+  /** Every few turns, a cheap model pass pulls facts and keepsakes out of the call so far. */
+  private midCallExtract(s: CallState): void {
+    if (!s.key) return;
+    const snapshot = { ...s, history: [...s.history] };
+    this.bg = this.bg.then(async () => {
+      const x = await this.extract(snapshot, this.env.FALLBACK_MODEL, "mid-call");
+      s.neurons += x.neurons;
+      if (x.name && !s.memory.name) s.memory.name = x.name;
+      if (x.name || x.facts.length || x.keepsakes.length) {
+        await this.writeProgress(s, { name: s.memory.name ?? x.name, facts: x.facts, keepsakes: x.keepsakes }, "llm");
+      }
+    });
+  }
+
   /** Once per call: write what Wick learned, move the story on, and record spend. */
   private async finalize(): Promise<void> {
     const s = await this.state().catch(() => null);
@@ -388,47 +580,80 @@ export class CallSession extends DurableObject<Env> {
     this.cancelActive();
     await this.ctx.storage.deleteAlarm();
     await this.save();
+    // Mid-call writes land first (the queue can grow while we wait).
+    for (let p = this.bg; ; p = this.bg) {
+      await p;
+      if (p === this.bg) break;
+    }
     const now = Date.now();
+    let wrote = false;
     try {
       if (s.key && s.forget) {
         await forgetCaller(this.env.DB, s.key);
+        wrote = true;
       } else if (s.key) {
         let facts: string[] = [];
-        let keepsakes: string[] = [];
+        let keepsakes: string[] = [...s.memory.keepsakes];
         let summary: string | null = null;
         let name = s.memory.name;
         if (s.turns > 0) {
-          const extracted = await this.extract(s);
-          facts = extracted.facts;
-          keepsakes = extracted.keepsakes;
-          summary = extracted.summary;
-          name = name ?? extracted.name;
+          const x = await this.extract(s, s.model, "final");
+          s.neurons += x.neurons;
+          facts = x.facts;
+          keepsakes = [...keepsakes, ...x.keepsakes]; // what the caller said outright wins over the model
+          summary = x.summary;
+          name = name ?? x.name;
         }
         const before = await loadCaller(this.env.DB, s.key);
         const next = applyOutcome(before, { name, facts, keepsakes, summary, advance: s.turns >= 3 });
         await saveCaller(this.env.DB, s.key, next, now);
+        wrote = true;
+        console.log(
+          JSON.stringify({
+            ev: "memory_write",
+            ok: true,
+            phase: "final",
+            call: s.callSid,
+            caller: s.key.slice(0, 8),
+            name: !!next.name,
+            facts: next.facts.length,
+            keepsakes: next.keepsakes.length,
+            chapter: next.chapter,
+            calls: next.calls,
+          }),
+        );
       }
-      if (s.neurons > 0) await addNeurons(this.env.DB, now, s.neurons);
-      console.log(
-        JSON.stringify({
-          ev: "call_end",
-          call: s.callSid,
-          turns: s.turns,
-          neurons: Math.round(s.neurons),
-          ttft: s.ttft,
-          seconds: Math.round((now - s.startedAt) / 1000),
-        }),
-      );
     } catch (err) {
-      console.error(JSON.stringify({ ev: "finalize_error", error: String(err), call: s.callSid }));
+      console.error(
+        JSON.stringify({ ev: "memory_write", ok: false, phase: "final", call: s.callSid, error: String(err) }),
+      );
     }
+    try {
+      if (s.neurons > 0) await addNeurons(this.env.DB, now, s.neurons);
+    } catch (err) {
+      console.error(JSON.stringify({ ev: "neurons_write", ok: false, error: String(err) }));
+    }
+    console.log(
+      JSON.stringify({
+        ev: "call_end",
+        call: s.callSid,
+        turns: s.turns,
+        ...s.stats,
+        memoryWritten: wrote,
+        neurons: Math.round(s.neurons),
+        ttft: s.ttft,
+        seconds: Math.round((now - s.startedAt) / 1000),
+      }),
+    );
     await this.ctx.storage.deleteAll();
     this.s = null;
   }
 
   private async extract(
     s: CallState,
-  ): Promise<{ name: string | null; facts: string[]; keepsakes: string[]; summary: string | null }> {
+    model: string,
+    phase: string,
+  ): Promise<{ name: string | null; facts: string[]; keepsakes: string[]; summary: string | null; neurons: number }> {
     const transcript = s.history
       .filter((m) => m.role !== "system")
       .map((m) => `${m.role === "user" ? "Caller" : "Wick"}: ${m.content}`)
@@ -437,7 +662,7 @@ export class CallSession extends DurableObject<Env> {
     try {
       const { text, usage } = await complete(
         this.env,
-        s.model,
+        model,
         [
           {
             role: "system",
@@ -448,20 +673,35 @@ export class CallSession extends DurableObject<Env> {
         ],
         220,
       );
-      s.neurons += neurons(s.model, usage);
-      const j = parseJsonObject(text) ?? {};
+      const spent = neurons(model, usage);
+      const parsed = parseJsonObject(text);
+      const j = parsed ?? {};
       const list = (v: unknown, n: number) =>
         Array.isArray(v) ? v.filter((x): x is string => typeof x === "string" && x.length > 1).slice(0, n) : [];
       const name = typeof j.name === "string" && /^[\p{L}' -]{2,24}$/u.test(j.name) ? j.name : null;
-      return {
+      const out = {
         name,
         facts: list(j.facts, 3),
         keepsakes: list(j.keepsakes, 2),
         summary: typeof j.summary === "string" ? j.summary.slice(0, 240) : null,
+        neurons: spent,
       };
+      console.log(
+        JSON.stringify({
+          ev: "memory_extract",
+          phase,
+          call: s.callSid,
+          parsed: !!parsed,
+          name: !!out.name,
+          facts: out.facts.length,
+          keepsakes: out.keepsakes.length,
+          turns: s.turns,
+        }),
+      );
+      return out;
     } catch (err) {
-      console.error(JSON.stringify({ ev: "extract_error", error: String(err) }));
-      return { name: null, facts: [], keepsakes: [], summary: null };
+      console.error(JSON.stringify({ ev: "memory_extract", phase, ok: false, call: s.callSid, error: String(err) }));
+      return { name: null, facts: [], keepsakes: [], summary: null, neurons: 0 };
     }
   }
 }

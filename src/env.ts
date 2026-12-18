@@ -34,6 +34,9 @@ export interface Env {
   /** Absolute call length: Wick says a short goodbye and ends the call, mid-turn if needed. */
   HARD_MAX_CALL_SECONDS?: string;
 
+  /** "1" adds caller transcripts (first 200 chars) to prompt logs. Off by default for privacy. */
+  DEBUG_TRANSCRIPTS?: string;
+
   // Secrets (wrangler secret put / .dev.vars)
   TWILIO_AUTH_TOKEN?: string;
   HASH_SALT?: string;

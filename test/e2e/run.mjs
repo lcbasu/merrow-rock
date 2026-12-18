@@ -149,9 +149,84 @@ async function main() {
     return `heard "${heard}"`;
   });
 
+  await test("Deepgram-style lowercase call: bare name after the greeting, puffin named, recalled next call", async () => {
+    let call = await dial(base, { from: num(10) });
+    const a = await call.ask("lokesh");
+    assert.match(a.text, /Lokesh/);
+    const b = await call.ask("i just got back from work");
+    assert.match(b.text, /name it/);
+    await call.ask("let's call it biscuit");
+    call.hangup();
+    await call.waitClosed();
+    await new Promise((r) => setTimeout(r, 300));
+    call = await dial(base, { from: num(10) });
+    assert.match(call.greeting, /^Lokesh! You rang back! Biscuit the puffin says hello/);
+    call.hangup();
+  });
+
+  await test("name split across two prompts ('my name is' | 'omar')", async () => {
+    let call = await dial(base, { from: num(11) });
+    await call.ask("hi wick my name is");
+    const r = await call.ask("omar");
+    assert.match(r.text, /Omar/);
+    call.hangup();
+    await call.waitClosed();
+    call = await dial(base, { from: num(11) });
+    assert.match(call.greeting, /^Omar!/);
+    call.hangup();
+  });
+
+  await test("memory is saved mid-call, before the call ends", async () => {
+    const first = await dial(base, { from: num(12) });
+    await first.ask("hello this is priya calling from denver");
+    await new Promise((r) => setTimeout(r, 500));
+    // Same number rings again while the first call is still open.
+    const second = await dial(base, { from: num(12) });
+    assert.match(second.greeting, /^Priya!/);
+    second.hangup();
+    first.hangup();
+  });
+
+  await test("hang-up in the middle of Wick's reply still saves the caller", async () => {
+    let call = await dial(base, { from: num(13) });
+    call.say("i'm theo and i have a piano recital on sunday");
+    await call.next((m) => m.type === "text" && m.token.trim());
+    call.hangup(); // mid-stream
+    await new Promise((r) => setTimeout(r, 1500));
+    call = await dial(base, { from: num(13) });
+    assert.match(call.greeting, /^Theo!/);
+    call.hangup();
+  });
+
+  await test("false barge-in by speakerphone echo: Wick finishes his sentence", async () => {
+    const call = await dial(base, { from: num(14) });
+    const full = (await call.ask("tell me about old bess")).text;
+    const heard = full.split(" ").slice(0, 5).join(" ");
+    call.send({ type: "interrupt", utteranceUntilInterrupt: heard, durationUntilInterruptMs: 1500 });
+    // Deepgram transcribes Wick's own voice coming back through the caller's speaker.
+    call.say(full.split(" ").slice(2, 9).join(" "));
+    const r = await call.reply();
+    assert.equal(r.text, full.slice(heard.length).trim());
+    call.hangup();
+    return `resumed "${r.text.slice(0, 30)}..."`;
+  });
+
+  await test("'uh-huh' while Wick is talking is not a turn", async () => {
+    const call = await dial(base, { from: num(15) });
+    await call.ask("hello there wick");
+    call.say("uh huh");
+    await assert.rejects(
+      call.next((m) => m.type === "text", 1500),
+      /timed out/,
+    );
+    const r = await call.ask("what should we do about the storm");
+    assert.ok(r.text.length > 10);
+    call.hangup();
+  });
+
   await test("gibberish gets a crackly-line reply without the model", async () => {
     const call = await dial(base, { from: num(3) });
-    const r = await call.ask("uh uh hmm");
+    const r = await call.ask("...");
     assert.match(r.text, /line crackled|half of that|chewing up the line/);
     assert.ok(r.ttftMs < 500, `canned reply should be instant, got ${r.ttftMs}`);
     call.hangup();
@@ -184,7 +259,7 @@ async function main() {
     let last = "";
     // Keep the line busy with noise: never silent, never a story turn, so only the hard stop can end it.
     while (!call.ended && performance.now() - t0 < 50000) {
-      call.say("uh hmm");
+      call.say("...");
       const r = await call.reply(10000);
       last = r.text;
       if (/battery's nearly flat/.test(last) || r.ended) break;
