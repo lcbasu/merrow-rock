@@ -1,0 +1,28 @@
+{
+  "name": "merrow-rock",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Ring Keeper Wick on Merrow Rock: a voice-first NPC on Twilio Conversation Relay and Cloudflare Workers.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "dev:test": "wrangler dev --env test --port 8788",
+    "db:local": "wrangler d1 migrations apply DB --local && wrangler d1 migrations apply DB --local --env test",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check . && tsc --noEmit",
+    "format": "biome check --write .",
+    "test": "vitest run test/unit",
+    "test:e2e": "node test/e2e/run.mjs",
+    "sim": "node sim/simulator.mjs"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.3.8",
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "@types/node": "^22.20.8",
+    "typescript": "^5.9.3",
+    "vitest": "^3.2.4",
+    "wrangler": "^4.50.0"
+  }
+}
