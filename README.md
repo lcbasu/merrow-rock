@@ -1,0 +1,135 @@
+# Merrow Rock: ring Keeper Wick
+
+A voice-first NPC you call on a real phone. Wick keeps a lighthouse on a storm-bound island, and the island's old brass telephone has just rung for the first time in eleven years. That's you.
+
+Wick remembers you. Name the puffin on your first call and it says hello the next time you ring. Mention your exam, your new puppy or your sister's wedding, and Wick asks how it went. The story moves on with every call: a light in the fog, a lamp that goes dark, a visitor with a glowing crate, and a dawn that changes the island. Each call ends on a cliffhanger, so you want to ring back.
+
+Built for the Twilio Voice AI Hackathon, Track 2 (Voice-First NPC).
+
+## Call it
+
+| | |
+|---|---|
+| Phone | **number coming soon** (US) |
+| Web | https://merrow-rock.lokesh-4ec.workers.dev |
+
+Try this:
+
+1. Say hello and tell Wick your name.
+2. Name the puffin. Mention something about your day.
+3. Talk over Wick mid-sentence: he stops at once and only remembers what you actually heard.
+4. Press a key on your phone to ring the island's signal bell.
+5. Stay quiet: Wick checks you're still there, then says a warm goodbye.
+6. Hang up, call again and listen to the greeting.
+
+Say "forget me" at any time and Wick erases everything he knows about you.
+
+## How it works
+
+```mermaid
+flowchart LR
+  caller([Caller's phone]) -- PSTN --> twilio[Twilio number]
+  twilio -- "voice webhook (signed)" --> twiml["Worker /twiml<br/>caps, memory lookup,<br/>personal greeting"]
+  twiml -- "#lt;Connect#gt;#lt;ConversationRelay#gt;" --> relay[Twilio Conversation Relay<br/>Deepgram STT, ElevenLabs TTS]
+  relay <-- "WebSocket: setup, prompt,<br/>interrupt, dtmf / text tokens, end" --> do["Durable Object<br/>CallSession (one per call)"]
+  do -- "streamed tokens<br/>(hedged 70B / 8B)" --> ai[Workers AI<br/>Llama 3.3 70B fast]
+  do -- "memory, story chapter,<br/>daily caps" --> d1[(D1)]
+  twiml --> d1
+```
+
+| Part | What it does | File |
+|---|---|---|
+| `/twiml` | Validates `X-Twilio-Signature`, enforces daily caps, looks up the caller by `HMAC(number)`, and returns `<ConversationRelay>` with a personal `welcomeGreeting`, so Wick speaks instantly with no model call. | `src/index.ts`, `src/twilio.ts` |
+| `/ws` | Checks a short-lived signed token minted by `/twiml`, then hands the WebSocket to the call's Durable Object. | `src/index.ts` |
+| `CallSession` | Speaks the Conversation Relay protocol with the WebSocket Hibernation API. It streams model tokens as `text` messages and handles barge-in, silence, keypad presses and the end of the call. | `src/call.ts` |
+| Story | Character, six chapters plus a calm-seas epilogue, one story beat per turn, and in-character fixed lines. | `src/story.ts` |
+| Memory | Name, things you shared, things you named, last-call summary and story chapter, written at the end of each call. | `src/memory.ts`, `migrations/` |
+
+### Real-time details
+
+- **Fast first reply.** The greeting comes from TwiML, so the caller hears it with no model delay. After that, tokens stream to Twilio as they arrive. Measured on the live Worker: median **~450 ms** to the first model token, server-side, over 12 turns with Llama 3.3 70B fast.
+- **Tail latency.** If the 70B model hasn't produced a token within 1.5 s, the call starts the 8B model in parallel and keeps whichever answers first (hedged requests). If nothing has arrived after 1.1 s, Wick says a short "Hmm." so there is never dead air.
+- **Barge-in.** On `interrupt`, the reply in flight is cancelled and Wick's last line in the history is cut to `utteranceUntilInterrupt`, so he never "remembers" words the caller didn't hear. `ignoreBackchannel` means an "mm-hm" doesn't cut him off.
+- **Turn-taking.** Deepgram `nova-3-general`, `interruptSensitivity="medium"`, and replies capped at three short sentences ending in a single question.
+- **Graceful errors.** Noise or empty transcripts get a crackly-line reply without calling the model. Silence gets two gentle nudges and then a warm goodbye. If the model fails, Wick says an in-character line and keeps going. Stage directions, markdown and emoji are filtered out of the stream before they reach TTS.
+
+### Cost guardrails
+
+Everything runs inside the Workers AI free allocation (10,000 neurons a day).
+
+| Guard | Default |
+|---|---|
+| Calls per caller per UTC day | 6 |
+| Calls per UTC day, all callers | 80 |
+| Switch to the 8B model after | 6,000 neurons today |
+| Stop new calls after | 9,000 neurons today |
+| Turns per call before Wick wraps up | 8 |
+| Longest call | 7 minutes |
+
+A capped call gets a short in-character `<Say>` and a hang-up, so no relay session or model call is started. A measured 5–7-turn call uses about 150–210 neurons, including the end-of-call memory step.
+
+### Privacy
+
+The phone number is never stored. Callers are keyed by `HMAC-SHA256(HASH_SALT, number)`. Memory holds only a first name, up to 8 short facts, up to 6 keepsakes and one summary sentence. Saying "forget me" deletes the record.
+
+## Run it locally (no Twilio account needed)
+
+```sh
+npm install
+cp .dev.vars.example .dev.vars        # set WS_SECRET and HASH_SALT to long random strings
+npm run db:local
+npm run dev                           # uses your Cloudflare login for Workers AI
+npm run sim                           # call Wick from your terminal
+```
+
+`sim/simulator.mjs` plays Twilio's part. It POSTs the voice webhook, opens the `<ConversationRelay>` WebSocket, sends `setup` and `prompt` messages, and streams back Wick's `text` tokens. While a call is open:
+
+- `/int 3` barges in after three words;
+- `/dtmf 5` presses a key;
+- `/wait` stays silent.
+
+`--script "Hi|My name is Sam|bye"` runs a scripted call and prints the latency to the first token.
+
+## Tests
+
+```sh
+npm run lint        # Biome + tsc
+npm test            # unit: signatures (Twilio's documented example), tokens, TwiML, story pacing, memory merge, hedging, text filters
+npm run test:e2e    # boots wrangler dev (mock model, local D1, real Durable Objects) and plays whole calls
+```
+
+The end-to-end suite covers:
+
+- a scripted multi-turn call that ends on a cliffhanger;
+- memory recall on the second call (name, puffin, a fact the caller shared, and the next chapter);
+- barge-in;
+- gibberish;
+- keypad presses;
+- silence;
+- "forget me";
+- the per-caller cap;
+- forged WebSocket tokens.
+
+CI runs all three on every pull request.
+
+## Self-host
+
+1. `npx wrangler d1 create merrow-rock --location enam` and put the id in `wrangler.jsonc`.
+2. `npx wrangler d1 migrations apply DB --remote`
+3. `npx wrangler deploy`
+4. Set the secrets:
+   - `openssl rand -hex 32 | npx wrangler secret put WS_SECRET`
+   - `openssl rand -hex 32 | npx wrangler secret put HASH_SALT`
+   - `npx wrangler secret put TWILIO_AUTH_TOKEN`, which turns on signature checks.
+5. In Twilio, buy a voice number. Under **A call comes in**, choose Webhook, `https://<your-worker>/twiml`, HTTP POST. Conversation Relay needs a paid (upgraded) account, and you must accept the Predictive and Generative AI/ML Features Addendum in the console.
+
+Settings live in `wrangler.jsonc` `vars`:
+
+- `VOICE` and `TTS_PROVIDER`: any ElevenLabs voice ID, or for example `TTS_PROVIDER=Google` with `VOICE=en-GB-Chirp3-HD-Charon`;
+- the caps;
+- `SILENCE_MS`, `WRAP_TURNS`, `HEDGE_MS` and `FILLER_MS`;
+- `PHONE_NUMBER`, shown on the landing page.
+
+## License
+
+MIT. Wick, Merrow Rock, Old Bess and Odette are original characters.
