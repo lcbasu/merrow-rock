@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Merrow Rock: film scenes</title>
+<!-- Every frame is a pure function of t: window.seek(t) sets the stage. render.mjs steps t frame by frame. -->
+<style>
+  @import url("https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif&family=Inter:wght@400;600&display=swap");
+  :root { --ink:#f4ecd8; --dim:#b9b09a; --gold:#ffd27a; --sea:#0d1b2a; --sea2:#1b2f45; --line:#3a5373; }
+  html, body { margin:0; width:1920px; height:1080px; overflow:hidden; background:var(--sea); color:var(--ink); font-family:Inter, system-ui, sans-serif; }
+  .scene { position:absolute; inset:0; opacity:0; }
+  .serif { font-family:"Hedvig Letters Serif", Georgia, serif; }
+  #sky { position:absolute; inset:0; background:radial-gradient(1400px 700px at 70% 10%, #24405f 0%, var(--sea) 60%); }
+  #beam { position:absolute; left:1460px; top:300px; width:1600px; height:240px; transform-origin:0 50%;
+          background:linear-gradient(90deg, rgba(255,210,122,.55), rgba(255,210,122,0)); clip-path:polygon(0 45%, 100% 0, 100% 100%, 0 55%); }
+  #tower { position:absolute; left:1400px; top:300px; width:120px; height:560px; }
+  #sea { position:absolute; left:0; right:0; bottom:0; height:240px; background:linear-gradient(#16304a, #0a1622); }
+  .title h1 { position:absolute; left:160px; top:330px; margin:0; font-size:120px; line-height:1.02; font-weight:400; }
+  .title p { position:absolute; left:164px; top:620px; margin:0; font-size:40px; color:var(--dim); max-width:1100px; }
+  .title .tag { position:absolute; left:164px; top:250px; font-size:30px; color:var(--gold); letter-spacing:.02em; }
+  .arch h2, .mem h2, .stats h2 { position:absolute; left:160px; top:110px; margin:0; font-size:72px; font-weight:400; }
+  .box { position:absolute; width:300px; padding:26px 22px; border:2px solid var(--line); border-radius:18px; background:rgba(27,47,69,.85); text-align:center; font-size:30px; line-height:1.25; }
+  .box small { display:block; color:var(--dim); font-size:22px; margin-top:8px; }
+  .box.cf { border-color:#f6a35b; } .box.tw { border-color:#f2545b; }
+  .wire { position:absolute; height:4px; background:var(--gold); transform-origin:0 50%; border-radius:2px; }
+  .wl { position:absolute; font-size:22px; color:var(--gold); }
+  .card { position:absolute; padding:34px 40px; border-radius:22px; background:rgba(27,47,69,.9); border:2px solid var(--line); font-size:38px; line-height:1.35; width:1500px; left:210px; }
+  .card b { color:var(--gold); font-weight:600; }
+  .card .who { font-size:24px; color:var(--dim); margin-bottom:10px; }
+  .kpi { position:absolute; top:330px; width:520px; text-align:left; }
+  .kpi .n { font-size:124px; white-space:nowrap; font-family:"Hedvig Letters Serif", Georgia, serif; color:var(--gold); line-height:1; }
+  .kpi .l { font-size:32px; color:var(--dim); margin-top:18px; line-height:1.3; }
+  .end h1 { position:absolute; left:0; right:0; top:300px; text-align:center; margin:0; font-size:96px; font-weight:400; }
+  .end .num { position:absolute; left:0; right:0; top:470px; text-align:center; font-size:120px; color:var(--gold); font-family:"Hedvig Letters Serif", Georgia, serif; }
+  .end p { position:absolute; left:0; right:0; top:660px; text-align:center; font-size:36px; color:var(--dim); }
+  .end .repo { top:760px; font-size:30px; }
+  /* Caption bar used over live-call footage: render with --only=caption and key it over the clip. */
+  .cap { position:absolute; left:120px; right:120px; bottom:70px; padding:22px 30px; border-radius:16px; background:rgba(8,16,26,.82); font-size:40px; line-height:1.3; }
+  .cap b { color:var(--gold); font-weight:600; }
+</style>
+</head>
+<body>
+<div id="sky"></div>
+<div id="beam"></div>
+<svg id="tower" viewBox="0 0 120 560"><path d="M38 80h44l16 480H22z" fill="#e9e1cc"/><path d="M30 200h60v40H30zM26 360h68v40H26z" fill="#b8423b"/><rect x="34" y="30" width="52" height="50" rx="6" fill="#ffd27a"/><path d="M28 30h64L60 0z" fill="#2a2a2a"/></svg>
+<div id="sea"></div>
+
+<section class="scene title" id="s-title">
+  <div class="tag">Twilio Voice AI Hackathon · Track 2: Voice-First NPC</div>
+  <h1 class="serif">Ring Keeper Wick<br>on Merrow Rock</h1>
+  <p>A lighthouse keeper on a real phone line. He remembers you, and the story moves on every time you call.</p>
+</section>
+
+<section class="scene arch" id="s-arch">
+  <h2 class="serif">One call, end to end</h2>
+  <div class="box" id="b1" style="left:110px;top:470px">Your phone<small>any phone, no app</small></div>
+  <div class="box tw" id="b2" style="left:520px;top:300px">Twilio number<small>voice webhook</small></div>
+  <div class="box tw" id="b3" style="left:520px;top:640px">Conversation Relay<small>Deepgram STT · ElevenLabs TTS</small></div>
+  <div class="box cf" id="b4" style="left:960px;top:300px">Worker /twiml<small>signature · caps · greeting</small></div>
+  <div class="box cf" id="b5" style="left:960px;top:640px">Durable Object<small>one per call · barge-in</small></div>
+  <div class="box cf" id="b6" style="left:1420px;top:470px">Workers AI + D1<small>Llama 3.3 · memory</small></div>
+  <div class="wire" id="w1"></div><div class="wire" id="w2"></div><div class="wire" id="w3"></div><div class="wire" id="w4"></div><div class="wire" id="w5"></div>
+  <div class="wl" id="l1" style="left:520px;top:850px;font-size:28px">WebSocket: prompt · interrupt · dtmf → text tokens</div>
+</section>
+
+<section class="scene mem" id="s-mem">
+  <h2 class="serif">He remembers you</h2>
+  <div class="card" id="c1" style="top:290px"><div class="who">Call 1 · you</div>"I'm Neha. Let's call the puffin <b>Pickle</b>. I got a <b>new puppy</b> today!"</div>
+  <div class="card" id="c2" style="top:560px"><div class="who">Call 2 · Wick, before you say a word</div>"Neha! You rang back! <b>Pickle the puffin</b> says hello... How's the <b>new puppy</b> doing?"</div>
+  <div class="wl" id="l2" style="left:214px;top:860px;font-size:26px;color:#b9b09a">Keyed by HMAC of your number · say "forget me" to erase</div>
+</section>
+
+<section class="scene stats" id="s-stats">
+  <h2 class="serif">Built for a real phone call</h2>
+  <div class="kpi" id="k1" style="left:160px"><div class="n">~450 ms</div><div class="l">median to the first model token, measured on the live Worker</div></div>
+  <div class="kpi" id="k2" style="left:740px"><div class="n">0 ms</div><div class="l">model wait on the greeting: it ships in the TwiML, personalised</div></div>
+  <div class="kpi" id="k3" style="left:1320px"><div class="n">6</div><div class="l">chapters, one per call, each ending on a cliffhanger</div></div>
+</section>
+
+<section class="scene end" id="s-end">
+  <h1 class="serif">Ring Wick tonight</h1>
+  <div class="num">+1 831 777 2747</div>
+  <p>He's kept the lamp lit for you.</p>
+  <p class="repo">github.com/lcbasu/merrow-rock · MIT</p>
+</section>
+
+<section class="scene" id="s-caption"><div class="cap" id="cap"></div></section>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const ease = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+  const show = (el, p, dy = 24) => { el.style.opacity = p; el.style.transform = `translateY(${(1 - p) * dy}px)`; };
+
+  // Scene lengths in seconds. Live-call footage sits between these in the edit (see script.json).
+  const ORDER = ["title", "arch", "mem", "stats", "end"];
+  const LEN = { title: 4.5, arch: 13, mem: 9, stats: 8, end: 7 };
+  const T = {}; let acc = 0;
+  for (const id of ORDER) { T[id] = { start: acc, len: LEN[id] }; acc += LEN[id]; }
+  window.TIMELINE = { order: ORDER, T, total: acc };
+
+  // Captions for the live-call clips (edit them to match the real call once recorded).
+  window.CAPTIONS = [];
+
+  function wire(el, x1, y1, x2, y2, p) {
+    const len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1);
+    el.style.left = x1 + "px"; el.style.top = y1 + "px"; el.style.width = len * clamp(p) + "px";
+    el.style.transform = `rotate(${ang}rad)`; el.style.opacity = p > 0 ? 1 : 0;
+  }
+
+  window.seek = function (t, only) {
+    // the beam sweeps slowly all film long
+    $("beam").style.transform = `rotate(${Math.sin(t * 0.6) * 9 + 180}deg)`;
+    // The lighthouse belongs to the title and end cards; it steps aside for diagrams and cards.
+    const cur = only || ORDER.find((id) => t >= T[id].start && t < T[id].start + T[id].len) || "end";
+    const lit = cur === "title" || cur === "end" ? 1 : 0;
+    $("tower").style.opacity = lit; $("beam").style.opacity = lit ? 0.55 + 0.25 * Math.sin(t * 1.7) : 0.18;
+    for (const id of ORDER) {
+      const s = T[id], el = $("s-" + id);
+      const u = only ? (only === id ? t : -1) : t - s.start;
+      const on = u >= 0 && u <= s.len;
+      el.style.opacity = on ? clamp(Math.min(u / 0.5, (s.len - u) / 0.5)) : 0;
+      if (!on) continue;
+      if (id === "title") { show(el.querySelector("h1"), ease(u / 1.2)); show(el.querySelector("p"), ease((u - 0.6) / 1.2)); }
+      if (id === "arch") {
+        ["b1", "b2", "b3", "b4", "b5", "b6"].forEach((b, i) => show($(b), ease((u - 0.4 - i * 0.9) / 0.8)));
+        const W = [[454, 530, 520, 360], [692, 420, 692, 640], [864, 360, 960, 360], [864, 700, 960, 700], [1304, 700, 1420, 530]];
+        W.forEach((w, i) => wire($("w" + (i + 1)), ...w, (u - 1.2 - i * 1.1) / 0.8));
+        show($("l1"), ease((u - 7) / 1));
+      }
+      if (id === "mem") { show($("c1"), ease((u - 0.3) / 1)); show($("c2"), ease((u - 2.6) / 1)); show($("l2"), ease((u - 5) / 1)); }
+      if (id === "stats") ["k1", "k2", "k3"].forEach((k, i) => show($(k), ease((u - 0.4 - i * 1.2) / 1)));
+    }
+    // caption overlay (only when asked): window.seek(t, "caption")
+    const cap = $("s-caption");
+    if (only === "caption") {
+      const c = window.CAPTIONS.find((c) => t >= c.from && t < c.to);
+      cap.style.opacity = c ? 1 : 0; $("cap").innerHTML = c ? c.html : "";
+      for (const id of ["sky", "beam", "tower", "sea"]) $(id).style.display = "none";
+      document.body.style.background = "transparent"; document.documentElement.style.background = "transparent";
+    } else cap.style.opacity = 0;
+  };
+  window.seek(0);
+})();
+</script>
+</body>
+</html>

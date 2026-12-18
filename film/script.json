@@ -1,0 +1,15 @@
+{
+  "title": "Merrow Rock: Ring Keeper Wick (2:30)",
+  "note": "L* are live-call clips you record (film/footage/L1.mp4 ...). S* are HTML scenes rendered by render.mjs (film/out/<id>.mp4). Audio is the real call; scenes carry no voice. No AI voice of Lokesh anywhere.",
+  "edl": [
+    { "id": "L1", "kind": "live", "file": "footage/L1.mp4", "secs": 13, "shows": "Dial +1 831 777 2747 on speaker. Ring, then Wick's greeting starts within 2 s.", "caption": "Live call · +1 831 777 2747 · no cuts" },
+    { "id": "S1", "kind": "scene", "file": "out/title.mp4", "secs": 4.5 },
+    { "id": "L2", "kind": "live", "file": "footage/L2.mp4", "secs": 33, "shows": "Give your name, name the puffin, then talk over Wick mid-sentence.", "caption": "Barge-in: Wick stops at once and keeps only what you heard" },
+    { "id": "S2", "kind": "scene", "file": "out/arch.mp4", "secs": 13 },
+    { "id": "L3", "kind": "live", "file": "footage/L3.mp4", "secs": 31, "shows": "Press 5 (the signal bell rings), stay silent for one nudge, then say goodbye: cliffhanger and hang-up.", "caption": "Keypad rings the island bell · silence gets a gentle nudge · every call ends on a cliffhanger" },
+    { "id": "S3", "kind": "scene", "file": "out/mem.mp4", "secs": 9 },
+    { "id": "L4", "kind": "live", "file": "footage/L4.mp4", "secs": 32, "shows": "Call back. Wick greets you by name, the puffin says hello, he asks about your news, and the fog chapter begins.", "caption": "Call 2: he remembers you, and the story moved on" },
+    { "id": "S4", "kind": "scene", "file": "out/stats.mp4", "secs": 8 },
+    { "id": "S5", "kind": "scene", "file": "out/end.mp4", "secs": 7 }
+  ]
+}
