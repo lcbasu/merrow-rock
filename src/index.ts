@@ -61,7 +61,7 @@ async function twiml(request: Request, env: Env, url: URL): Promise<Response> {
     key,
     {
       perCaller: num(env.MAX_CALLS_PER_CALLER, 6),
-      global: num(env.MAX_CALLS_GLOBAL, 40),
+      global: num(env.MAX_CALLS_GLOBAL, 25),
       neuronBudget: num(env.NEURON_BUDGET, 9000),
     },
     now,
@@ -104,7 +104,7 @@ function xml(body: string, status = 200): Response {
 
 function home(env: Env): Response {
   const phone = env.PHONE_NUMBER
-    ? `<p class="n"><a href="tel:${env.PHONE_NUMBER}">${env.PHONE_NUMBER}</a></p>`
+    ? `<p class="n"><a href="tel:${env.PHONE_NUMBER.replace(/\s/g, "")}">${env.PHONE_NUMBER}</a></p>`
     : "<p>The phone line opens soon.</p>";
   return new Response(
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ring Merrow Rock</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0d1b2a;color:#f4ecd8;font:18px/1.5 Georgia,serif;text-align:center;padding:24px}h1{font-size:2.2rem;margin:.2em 0}.n{font-size:2rem}.n a{color:#ffd27a}small{opacity:.7}</style></head><body><main><p>A storm-bound lighthouse. One old brass telephone.</p><h1>Ring Keeper Wick on Merrow Rock</h1>${phone}<p>Wick remembers you, and the story moves on every time you call.</p><small>Open source: <a style="color:#ffd27a" href="https://github.com/lcbasu/merrow-rock">github.com/lcbasu/merrow-rock</a></small></main></body></html>`,

@@ -28,7 +28,9 @@ interface CallState {
   forget: boolean;
   finalized: boolean;
   lastDigitAt: number;
-  alarm: "silence" | "end" | null;
+  alarm: "silence" | "end" | "hard" | null;
+  /** Hard stop for the whole call (epoch ms), whatever is happening: bounds Twilio spend. */
+  hardEndAt: number;
   ttft: number[];
 }
 
@@ -70,6 +72,7 @@ export class CallSession extends DurableObject<Env> {
       finalized: false,
       lastDigitAt: 0,
       alarm: null,
+      hardEndAt: Date.now() + num(this.env.HARD_MAX_CALL_SECONDS, 360) * 1000,
       ttft: [],
     };
     await this.save();
@@ -98,16 +101,25 @@ export class CallSession extends DurableObject<Env> {
     }
   }
 
+  /** One alarm slot: the sooner of the requested timer and the call's hard stop. */
   private async schedule(kind: "silence" | "end", inMs: number): Promise<void> {
     const s = await this.state();
-    s.alarm = kind;
-    await this.ctx.storage.setAlarm(Date.now() + inMs);
+    const at = Date.now() + inMs;
+    // Once past the hard stop (saying the time-up goodbye), let the end timer run.
+    if (at < s.hardEndAt || Date.now() >= s.hardEndAt) {
+      s.alarm = kind;
+      await this.ctx.storage.setAlarm(at);
+    } else {
+      s.alarm = "hard";
+      await this.ctx.storage.setAlarm(s.hardEndAt);
+    }
   }
 
+  /** No turn timer pending, but the hard stop always stays armed. */
   private async clearAlarm(): Promise<void> {
     const s = await this.state();
-    s.alarm = null;
-    await this.ctx.storage.deleteAlarm();
+    s.alarm = "hard";
+    await this.ctx.storage.setAlarm(s.hardEndAt);
   }
 
   // ---------------------------------------------------------------- protocol
@@ -231,6 +243,11 @@ export class CallSession extends DurableObject<Env> {
     const kind = s.alarm;
     s.alarm = null;
     if (kind === "end") return this.hangUp("goodbye");
+    if (kind === "hard") {
+      this.cancelActive();
+      if (s.phase === "talk") return this.speak(LINES.timeUp, true);
+      return this.hangUp("time-limit");
+    }
     if (kind !== "silence" || s.phase !== "talk" || this.active) return this.save();
     s.silence++;
     if (s.silence >= 3) return this.speak(LINES.lostLine, true);

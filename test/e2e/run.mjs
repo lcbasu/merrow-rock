@@ -178,6 +178,26 @@ async function main() {
     assert.equal(end.type, "end");
   });
 
+  await test("hard call-length limit ends even a busy call (HARD_MAX_CALL_SECONDS=35 in test env)", async () => {
+    const call = await dial(base, { from: num(8) });
+    const t0 = performance.now();
+    let last = "";
+    // Keep the line busy with noise: never silent, never a story turn, so only the hard stop can end it.
+    while (!call.ended && performance.now() - t0 < 50000) {
+      call.say("uh hmm");
+      const r = await call.reply(10000);
+      last = r.text;
+      if (/battery's nearly flat/.test(last) || r.ended) break;
+      await new Promise((res) => setTimeout(res, 2500));
+    }
+    assert.match(last, /battery's nearly flat/);
+    const end = call.ended ?? (await call.waitEnd(20000));
+    assert.equal(end.type, "end");
+    const secs = (performance.now() - t0) / 1000;
+    assert.ok(secs >= 30 && secs < 50, `ended after ${secs.toFixed(1)} s`);
+    return `${secs.toFixed(1)} s`;
+  });
+
   await test("'forget me' erases the caller", async () => {
     let call = await dial(base, { from: num(6) });
     await call.ask("My name is Theo.");

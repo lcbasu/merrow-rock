@@ -24,14 +24,15 @@
     // ElevenLabs "George": warm, older British storyteller.
     "VOICE": "JBFqnCBsd6RMkjVDRZzb",
     "LANGUAGE": "en-US",
-    "PHONE_NUMBER": "",
+    "PHONE_NUMBER": "+1 831 777 2747",
     "MAX_CALLS_PER_CALLER": "6",
-    "MAX_CALLS_GLOBAL": "40",
+    "MAX_CALLS_GLOBAL": "25",
     "NEURON_BUDGET": "9000",
     "NEURON_SOFT_BUDGET": "6000",
     "SILENCE_MS": "8000",
     "WRAP_TURNS": "8",
-    "MAX_CALL_SECONDS": "300"
+    "MAX_CALL_SECONDS": "300",
+    "HARD_MAX_CALL_SECONDS": "360"
   },
   "env": {
     // Used by the end-to-end tests and CI: no Workers AI (mock model), fast timers.
@@ -64,6 +65,7 @@
         "SILENCE_MS": "1200",
         "WRAP_TURNS": "4",
         "MAX_CALL_SECONDS": "300",
+        "HARD_MAX_CALL_SECONDS": "35",
         "WS_SECRET": "test-only-ws-secret",
         "HASH_SALT": "test-only-salt"
       }

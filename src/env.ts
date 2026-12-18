@@ -31,6 +31,8 @@ export interface Env {
   SILENCE_MS: string;
   WRAP_TURNS: string;
   MAX_CALL_SECONDS: string;
+  /** Absolute call length: Wick says a short goodbye and ends the call, mid-turn if needed. */
+  HARD_MAX_CALL_SECONDS?: string;
 
   // Secrets (wrangler secret put / .dev.vars)
   TWILIO_AUTH_TOKEN?: string;

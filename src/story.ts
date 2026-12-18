@@ -234,6 +234,8 @@ export const LINES = {
     "Still with me, friend? Take your time, Old Bess and I aren't going anywhere.",
   ],
   lostLine: "I think the storm's taken the line. Never mind, I'll keep the lamp lit for you. Ring back any time.",
+  timeUp:
+    "Oh! The old battery's nearly flat, I'll have to ring off. Thank you for keeping me company. Ring me again soon, and I'll tell you what happens next.",
   modelDown: "Hang on, a wave's just slapped the window and I've lost my thread. What were you saying?",
   forget:
     "Right you are. I'll let the tide wash it all away, and next time we'll meet fresh, like strangers on a summer pier. Goodbye for now, friend.",
