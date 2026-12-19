@@ -5,6 +5,8 @@
   "compatibility_date": "2025-11-01",
   "observability": { "enabled": true },
   "ai": { "binding": "AI" },
+  // Sound cues (storm, bell), synthesised by scripts/make-audio.mjs and served free as static assets.
+  "assets": { "directory": "./public" },
   "d1_databases": [
     {
       "binding": "DB",

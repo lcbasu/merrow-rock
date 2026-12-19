@@ -20,6 +20,10 @@ export interface Env {
   VOICE: string;
   LANGUAGE: string;
   PHONE_NUMBER?: string;
+  /** "off" drops the storm sound played before Wick picks up. */
+  INTRO_SOUND?: string;
+  /** "off" stops the bell and storm cues during the call. */
+  SOUND_CUES?: string;
 
   MAX_CALLS_PER_CALLER: string;
   /** Signed (verified) phone calls per UTC day, all callers. */

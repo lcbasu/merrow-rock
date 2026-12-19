@@ -75,6 +75,8 @@ export interface WsClaims {
   e: number;
   /** Cap bucket the call was admitted under ("phone" | "unverified" | "sim"). */
   b?: string;
+  /** Island news spoken in the greeting, so the call's Durable Object rebuilds the same line. */
+  n?: string;
 }
 
 /** Short-lived token minted by /twiml so only Twilio-initiated calls can open /ws. */
@@ -113,6 +115,8 @@ export interface RelayOptions {
   voice: string;
   language: string;
   hints: string;
+  /** Optional sound played before Wick picks up (TwiML <Play> ahead of <Connect>). */
+  introUrl?: string;
 }
 
 /**
@@ -141,7 +145,8 @@ export function relayTwiml(o: RelayOptions): string {
     .filter(([, v]) => v !== "")
     .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
     .join(" ");
-  return `<?xml version="1.0" encoding="UTF-8"?><Response><Connect><ConversationRelay ${a}/></Connect></Response>`;
+  const intro = o.introUrl ? `<Play>${xmlEscape(o.introUrl)}</Play>` : "";
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${intro}<Connect><ConversationRelay ${a}/></Connect></Response>`;
 }
 
 /** Short spoken message and hang up: used when a cap is hit, so no relay session (or LLM) is started. */

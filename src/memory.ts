@@ -9,6 +9,7 @@ interface CallerRow {
   facts: string;
   keepsakes: string;
   last_summary: string | null;
+  last_call_at: number | null;
 }
 
 function parseList(s: string | null | undefined): string[] {
@@ -23,7 +24,7 @@ function parseList(s: string | null | undefined): string[] {
 export async function loadCaller(db: D1Database, key: string | null): Promise<CallerMemory> {
   if (!key) return { ...NEW_CALLER };
   const row = await db
-    .prepare("SELECT name, chapter, calls, facts, keepsakes, last_summary FROM callers WHERE id = ?")
+    .prepare("SELECT name, chapter, calls, facts, keepsakes, last_summary, last_call_at FROM callers WHERE id = ?")
     .bind(key)
     .first<CallerRow>();
   if (!row) return { ...NEW_CALLER };
@@ -34,6 +35,7 @@ export async function loadCaller(db: D1Database, key: string | null): Promise<Ca
     facts: parseList(row.facts),
     keepsakes: parseList(row.keepsakes),
     lastSummary: row.last_summary,
+    lastCallAt: row.last_call_at ?? null,
   };
 }
 

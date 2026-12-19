@@ -134,6 +134,8 @@ export interface CallerMemory {
   facts: string[];
   keepsakes: string[];
   lastSummary: string | null;
+  /** When their last call ended (epoch ms): island news is "since you last rang". */
+  lastCallAt?: number | null;
 }
 
 export const NEW_CALLER: CallerMemory = {
@@ -150,7 +152,7 @@ export const NEW_CALLER: CallerMemory = {
  * It costs no LLM time, so the caller hears Wick instantly. Deterministic: the Durable
  * Object rebuilds the same string to seed the conversation history.
  */
-export function greeting(m: CallerMemory): string {
+export function greeting(m: CallerMemory, news = ""): string {
   // A name saved mid-call counts as known, even if that call never finished cleanly.
   if (m.calls === 0 && !m.name) {
     return "Hello? Hello! Goodness, this old telephone hasn't rung in eleven years. You've reached Merrow Rock lighthouse, I'm Wick, the keeper. Who have I got on the line?";
@@ -159,7 +161,7 @@ export function greeting(m: CallerMemory): string {
   const reopen = chapterFor(m.chapter).reopen;
   const pet = m.keepsakes.find((k) => /\bthe puffin$/i.test(k));
   const keepsake = pet ? ` ${capitalise(pet)} says hello, by the way.` : "";
-  return `${who}${keepsake} ${reopen}`.replace(/\s+/g, " ").trim();
+  return `${who}${keepsake} ${news} ${reopen}`.replace(/\s+/g, " ").trim();
 }
 
 /**
@@ -177,7 +179,20 @@ export function beatFor(m: CallerMemory, turn: number): string {
   return ch.beats[Math.min(i, ch.beats.length - 1)] ?? ch.goal;
 }
 
-export function systemPrompt(m: CallerMemory, turn = 1): string {
+/** A returning caller is anyone Wick already knows (a past call, or a name saved mid-call). */
+export function isReturning(m: CallerMemory): boolean {
+  return m.calls > 0 || !!m.name;
+}
+
+/**
+ * A sound cue to play before this reply: the storm on the beats where it hits. The welcome
+ * storm is played from TwiML and the bell on keypad presses, so neither is here.
+ */
+export function cueFor(m: CallerMemory, turn: number): "storm" | null {
+  return /^The storm (wind rattles|hits)/.test(beatFor(m, turn)) ? "storm" : null;
+}
+
+export function systemPrompt(m: CallerMemory, turn = 1, news = ""): string {
   const ch = chapterFor(m.chapter);
   const n = Math.min(m.chapter + 1, CHAPTERS.length + 1);
   const memory: string[] = [];
@@ -190,6 +205,9 @@ export function systemPrompt(m: CallerMemory, turn = 1): string {
   if (m.facts.length) memory.push(`Things they told you before: ${m.facts.join("; ")}.`);
   if (m.keepsakes.length) memory.push(`Things they named or decided on the island: ${m.keepsakes.join("; ")}.`);
   if (m.lastSummary) memory.push(`Last call: ${m.lastSummary}`);
+  const island = news
+    ? `\n\nNews from the shared island (other callers, all anonymous; you told the caller this in your greeting; you may mention it once more if it fits, but never invent who they were or any detail about them): ${news}`
+    : "";
   return `You are Wick, the keeper of Merrow Rock lighthouse, on a tiny storm-bound island far out at sea. You are talking on an old brass telephone, the island's only line to the world. The caller is a kind stranger from "the far shore". The world is original: no real places, brands or famous people.
 
 Your voice: warm, wry, hopeful and a little old-fashioned. You love strong tea, the sea, and your great lamp, Old Bess. Never cynical, never frightening, always family-friendly.
@@ -209,7 +227,7 @@ Tonight's chapter (${n}): ${ch.title}.
 What is happening: ${ch.situation}
 Your goal on this call: ${ch.goal}
 
-What you remember about this caller: ${memory.join(" ")}
+What you remember about this caller: ${memory.join(" ")}${island}
 
 Story step for this reply (after reacting to the caller; skip any part they already answered): ${beatFor(m, turn)}`;
 }

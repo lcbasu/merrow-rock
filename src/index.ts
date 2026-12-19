@@ -39,6 +39,8 @@ async function ws(request: Request, env: Env, url: URL): Promise<Response> {
   headers.set("x-call-sid", claims.c);
   headers.set("x-caller-key", claims.k ?? "");
   headers.set("x-bucket", claims.b ?? "phone");
+  headers.set("x-news", encodeURIComponent(claims.n ?? ""));
+  headers.set("x-origin", url.origin.replace(/^ws/, "http"));
   return stub.fetch(new Request(request.url, { headers }));
 }
 

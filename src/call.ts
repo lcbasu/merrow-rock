@@ -6,6 +6,7 @@
 
 import { DurableObject } from "cloudflare:workers";
 import { type Env, num } from "./env";
+import { eventsForCall, recordEvents, safeNews } from "./island";
 import { complete, type Hedged, hedge, type Msg, neurons, streamChat } from "./llm";
 import {
   addNeurons,
@@ -18,7 +19,18 @@ import {
   saveCaller,
   saveProgress,
 } from "./memory";
-import { type CallerMemory, FILLERS, greeting, LINES, NEW_CALLER, pick, systemPrompt, wrapUpDirective } from "./story";
+import {
+  type CallerMemory,
+  cueFor,
+  FILLERS,
+  greeting,
+  isReturning,
+  LINES,
+  NEW_CALLER,
+  pick,
+  systemPrompt,
+  wrapUpDirective,
+} from "./story";
 import {
   classify,
   echoOverlap,
@@ -39,6 +51,14 @@ interface CallState {
   key: string | null;
   /** Cap bucket the call was admitted under (simulator neurons are also counted on their own). */
   bucket: Bucket;
+  /** Shared-island news spoken in the greeting ("" for none). */
+  news: string;
+  /** Public origin, for sound-cue URLs. */
+  origin: string;
+  /** What this call did to the shared island (anonymous: kinds and counts only). */
+  island: { firstCall: boolean; puffinNamed: boolean; bellRings: number };
+  /** Sound cues already played this call. */
+  cued: string[];
   memory: CallerMemory;
   history: Msg[];
   turns: number;
@@ -100,6 +120,12 @@ export class CallSession extends DurableObject<Env> {
       callSid: request.headers.get("x-call-sid") ?? "unknown",
       key: request.headers.get("x-caller-key") || null,
       bucket: (["phone", "unverified", "sim"] as const).find((b) => b === request.headers.get("x-bucket")) ?? "phone",
+      news: safeNews(decodeURIComponent(request.headers.get("x-news") ?? "")),
+      origin: /^https?:\/\/[\w.:-]+$/.test(request.headers.get("x-origin") ?? "")
+        ? (request.headers.get("x-origin") as string)
+        : "",
+      island: { firstCall: true, puffinNamed: false, bellRings: 0 },
+      cued: [],
       memory: { ...NEW_CALLER },
       history: [],
       turns: 0,
@@ -218,10 +244,11 @@ export class CallSession extends DurableObject<Env> {
   private async onSetup(): Promise<void> {
     const s = await this.state();
     s.memory = await loadCaller(this.env.DB, s.key);
+    s.island.firstCall = !isReturning(s.memory);
     const spent = await neuronsToday(this.env.DB, Date.now());
     if (spent >= num(this.env.NEURON_SOFT_BUDGET, 6000)) s.model = this.env.FALLBACK_MODEL;
     // Twilio already spoke the welcome greeting from TwiML; seed it so the model knows.
-    const hello = greeting(s.memory);
+    const hello = greeting(s.memory, s.news);
     s.history = [{ role: "assistant", content: hello }];
     s.lastReply = hello;
     s.lastReplyComplete = true;
@@ -310,6 +337,7 @@ export class CallSession extends DurableObject<Env> {
       progress.name = name;
     }
     if (puffin) {
+      s.island.puffinNamed = true;
       const k = `${puffin} the puffin`;
       if (!s.memory.keepsakes.includes(k)) s.memory.keepsakes = [k, ...s.memory.keepsakes];
       progress.keepsakes = [k];
@@ -367,6 +395,9 @@ export class CallSession extends DurableObject<Env> {
     this.cancelActive();
     await this.clearAlarm();
     const rings = /[1-9]/.test(digit) ? Number(digit) : 1;
+    s.island.bellRings += rings;
+    // The caller hears the real bell before Wick reacts to it (twice for two or more rings).
+    this.cue("bell", rings >= 2 ? 2 : 1);
     s.history.push({
       role: "user",
       content: `(The caller pressed ${digit} on their phone keypad, and out on Merrow Rock the old signal bell rang ${rings === 1 ? "once" : `${rings} times`}.)`,
@@ -392,6 +423,22 @@ export class CallSession extends DurableObject<Env> {
   }
 
   // ---------------------------------------------------------------- speaking
+
+  /**
+   * A sound cue through Conversation Relay's "play" message, served from this Worker's static
+   * assets (no paid service). Not preemptible, so Wick's next words follow it; the caller can
+   * still talk over it.
+   */
+  private cue(name: "bell" | "storm", loop = 1): void {
+    if (this.env.SOUND_CUES === "off" || !this.s?.origin) return;
+    this.send({
+      type: "play",
+      source: `${this.s.origin}/audio/${name}.mp3`,
+      loop,
+      preemptible: false,
+      interruptible: true,
+    });
+  }
 
   private cancelActive(): void {
     if (this.active) {
@@ -422,10 +469,15 @@ export class CallSession extends DurableObject<Env> {
     const s = await this.state();
     if (wrap) s.phase = "ending";
     const messages: Msg[] = [
-      { role: "system", content: systemPrompt(s.memory, s.turns) },
+      { role: "system", content: systemPrompt(s.memory, s.turns, s.news) },
       ...s.history.slice(-HISTORY_WINDOW),
     ];
     if (wrap) messages.push({ role: "system", content: wrapUpDirective(s.memory) });
+    const storm = wrap ? null : cueFor(s.memory, s.turns);
+    if (storm && !s.cued.includes(storm)) {
+      s.cued.push(storm);
+      this.cue(storm);
+    }
 
     const id = ++this.seq;
     const opts = { maxTokens: wrap ? 110 : 90, temperature: 0.8 };
@@ -605,6 +657,7 @@ export class CallSession extends DurableObject<Env> {
           s.neurons += x.neurons;
           facts = x.facts;
           keepsakes = [...keepsakes, ...x.keepsakes]; // what the caller said outright wins over the model
+          if (s.memory.chapter === 0 && x.keepsakes.some((k) => /\bthe puffin$/i.test(k))) s.island.puffinNamed = true;
           summary = x.summary;
           name = name ?? x.name;
         }
@@ -631,6 +684,23 @@ export class CallSession extends DurableObject<Env> {
       console.error(
         JSON.stringify({ ev: "memory_write", ok: false, phase: "final", call: s.callSid, error: String(err) }),
       );
+    }
+    // The shared island: anonymous world events from this call, for the next callers to hear.
+    if (!s.forget) {
+      const events = eventsForCall({
+        chapter: s.memory.chapter,
+        firstCall: s.island.firstCall,
+        advanced: s.turns >= 3,
+        puffinNamed: s.island.puffinNamed,
+        bellRings: s.island.bellRings,
+      });
+      try {
+        await recordEvents(this.env.DB, events, now);
+        if (events.length)
+          console.log(JSON.stringify({ ev: "island_write", call: s.callSid, kinds: events.map((e) => e.kind) }));
+      } catch (err) {
+        console.error(JSON.stringify({ ev: "island_write", ok: false, error: String(err) }));
+      }
     }
     try {
       if (s.neurons > 0) await addNeurons(this.env.DB, now, s.neurons, s.bucket);

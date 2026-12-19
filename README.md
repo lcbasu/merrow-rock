@@ -4,6 +4,8 @@ A voice-first NPC you call on a real phone. Wick keeps a lighthouse on a storm-b
 
 Wick remembers you. Name the puffin on your first call and it says hello the next time you ring. Mention your exam, your new puppy or your sister's wedding, and Wick asks how it went. The story moves on with every call: a light in the fog, a lamp that goes dark, a visitor with a glowing crate, and a dawn that changes the island. Each call ends on a cliffhanger, so you want to ring back.
 
+The island is shared. What other callers do changes Merrow Rock for you, anonymously: ring back and Wick tells you that since you last rang, someone kept Old Bess burning through the storm, a new puffin chick got its name, and the signal bell rang nine times from the far shore. You hear the storm before he picks up, and a real bell when you press a key.
+
 Built for the Twilio Voice AI Hackathon, Track 2 (Voice-First NPC).
 
 ## Call it
@@ -45,6 +47,8 @@ flowchart LR
 | `CallSession` | Speaks the Conversation Relay protocol with the WebSocket Hibernation API. It streams model tokens as `text` messages and handles barge-in, silence, keypad presses and the end of the call. | `src/call.ts` |
 | Story | Character, six chapters plus a calm-seas epilogue, one story beat per turn, and in-character fixed lines. | `src/story.ts` |
 | Memory | Name, things you shared, things you named, last-call summary and story chapter, written at the end of each call. | `src/memory.ts`, `migrations/` |
+| Shared island | Each finished call leaves anonymous world events (a fixed set of kinds plus a count: lamp kept burning, puffin named, bell rung, chapter finished). A returning caller hears what happened since their last call, in the greeting. Code decides the events, never the model and never caller text, so no name or anything said can reach another caller. | `src/island.ts`, `migrations/0002_island.sql` |
+| Sound | A storm plays before Wick picks up (TwiML `<Play>` ahead of `<Connect>`). A ship's bell plays on keypad presses and the storm returns on the beats where it hits, through Conversation Relay `play` messages. Both clips are synthesised from scratch by `scripts/make-audio.mjs` and served as static assets: no paid service. | `public/audio/`, `src/call.ts` |
 
 ### Real-time details
 
@@ -118,6 +122,8 @@ The end-to-end suite covers:
 - keypad presses;
 - silence;
 - "forget me";
+- the shared island (a stranger's puffin and bell reach the next caller, with no names);
+- the storm intro and the bell `play` message;
 - the per-caller cap;
 - forged WebSocket tokens;
 - `/twiml` refusing GET, unsigned and forged-signature requests;
