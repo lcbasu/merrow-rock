@@ -437,7 +437,7 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
 <header>
   <div class="kicker">Merrow Rock · version 1 · 18 December 2026</div>
   <h1>Twilio Voice AI Hackathon, Track 2: <mark>ring Keeper Wick</mark></h1>
-  <p class="lede">The Devpost text, the chosen concept and the Twilio steps left before the 25 January 2027, 5 pm PT deadline. Nothing has been submitted.</p>
+  <p class="lede">The Devpost text, the chosen concept and the Twilio steps left before the 25 January 2027, 5 pm PT deadline. Nothing has been submitted. <b>Updated 19 Dec 2026:</b> signed-only webhooks, the shared island and sound shipped (PRs #4, #5). Live memory needs <code>TWILIO_AUTH_TOKEN</code> set (task 7).</p>
   <nav class="toc2">
     <a href="#concepts">Concepts</a>
     <a href="#devpost">Devpost text</a>
@@ -465,7 +465,7 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
   <div class="tbl"><table>
     <tr><th>Field</th><th>Text</th></tr>
     <tr><td class="w-id">Title</td><td>Merrow Rock: Ring Keeper Wick</td></tr>
-    <tr><td class="w-id">Tagline (164 chars)</td><td>Call a lonely lighthouse keeper on a real phone. Wick remembers your name, your puffin and your news, and his storm-bound story moves on every time you ring back.</td></tr>
+    <tr><td class="w-id">Tagline (150 chars)</td><td>Ring a lighthouse keeper on a real phone. Wick remembers you, and the island is shared: what other callers did is waiting for you when you ring back.</td></tr>
     <tr><td class="w-id">Track</td><td>Track 2: Voice-First NPC</td></tr>
     <tr><td class="w-id">Repo</td><td><a href="https://github.com/lcbasu/merrow-rock">github.com/lcbasu/merrow-rock</a> (MIT)</td></tr>
     <tr><td class="w-id">Built with</td><td>twilio, twilio-conversation-relay, cloudflare-workers, durable-objects, cloudflare-d1, workers-ai, llama-3.3, deepgram, elevenlabs, typescript, websockets, github-actions</td></tr>
@@ -476,36 +476,38 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
     <tr><th>Heading</th><th>Text</th></tr>
     <tr><td class="w-id">What it is</td><td>Merrow Rock is a phone number you can ring to reach Wick, the keeper of a lighthouse on a tiny storm-bound island. The island's brass telephone hasn't rung in eleven years, and then you call. Wick is warm, wry and hopeful. He needs your help: name the puffin sheltering in the lamp room, signal a little boat lost in the fog, keep the great lamp burning when the storm cracks the glass. Whatever you suggest becomes true on the island.</td></tr>
     <tr><td class="w-id">Why you call back</td><td>Wick remembers you. Call again and he greets you by name, passes on hello from the puffin you named, and asks how the exam, the new puppy or your sister's wedding speech went. The story moves on one chapter per call, through six chapters and an open epilogue, and every call ends on a cliffhanger. Say "forget me" and he lets the tide wash it all away.</td></tr>
+    <tr><td class="w-id">A shared island</td><td>Every caller changes the same island. Ring back and Wick tells you what happened since: "someone kept Old Bess burning through the storm, and the signal bell rang nine times from the far shore." Only anonymous world events travel between callers: a fixed set of kinds and a count, decided by code, never by the model and never from what anyone said, so no name or detail can leak.</td></tr>
+    <tr><td class="w-id">Sound</td><td>You hear the storm before Wick picks up, a real ship's bell when you press a key, and the storm again when it hits. Both sounds are synthesised from scratch and played with Conversation Relay's play message, at no extra cost.</td></tr>
     <tr><td class="w-id">Who it's for</td><td>Anyone with a phone. No app, no screen, no sign-up. It suits kids and grown-ups who like a bedtime-story mood, people who want a small kind voice at the end of the day, and anyone curious about what a voice character can be when it really listens.</td></tr>
-    <tr><td class="w-id">How it uses Twilio</td><td>A Twilio number's voice webhook calls a Cloudflare Worker. The Worker checks the X-Twilio-Signature, enforces daily caps, looks up the caller by a salted hash of their number, and returns &lt;Connect&gt;&lt;ConversationRelay&gt;. The personal greeting goes in welcomeGreeting, so Wick speaks the instant the call connects. Conversation Relay runs Deepgram speech-to-text and ElevenLabs speech synthesis, and talks to a Durable Object over a WebSocket: one object per call. The object streams Llama 3.3 70B tokens from Workers AI back as text tokens. On an interrupt event it cancels the reply and keeps only what the caller actually heard (utteranceUntilInterrupt). Keypad presses (dtmf) ring the island's signal bell. When the call ends it sends an end message after a cliffhanger.</td></tr>
+    <tr><td class="w-id">How it uses Twilio</td><td>A Twilio number's voice webhook calls a Cloudflare Worker. The Worker accepts only signed POSTs (X-Twilio-Signature), enforces daily caps, looks up the caller by a salted hash of their number, and returns &lt;Connect&gt;&lt;ConversationRelay&gt;. The personal greeting goes in welcomeGreeting, so Wick speaks the instant the call connects. Conversation Relay runs Deepgram speech-to-text and ElevenLabs speech synthesis, and talks to a Durable Object over a WebSocket: one object per call. The object streams Llama 3.3 70B tokens from Workers AI back as text tokens. On an interrupt event it cancels the reply and keeps only what the caller actually heard (utteranceUntilInterrupt). Keypad presses (dtmf) play a real bell through a play message before Wick reacts, and a TwiML &lt;Play&gt; ahead of &lt;Connect&gt; opens every call with the storm. When the call ends it sends an end message after a cliffhanger.</td></tr>
     <tr><td class="w-id">Real-time engineering</td><td>Median ~450 ms to the first model token on the live Worker. If the 70B model hasn't spoken in 1.5 s, an 8B model races it (hedged requests). If nothing has arrived after 1.1 s, Wick says "Hmm." so there is never dead air. Noise gets an instant crackly-line reply with no model call. Silence gets two gentle nudges and then a warm goodbye. Stage directions and emoji are filtered out of the token stream before TTS.</td></tr>
-    <tr><td class="w-id">Responsible by design</td><td>Phone numbers are never stored, only an HMAC. Memory is capped to a name, a few facts and a one-line summary. Per-caller and global daily caps, and a neuron budget, keep it inside the Workers AI free allocation and bound Twilio spend. Asked sincerely, Wick says he is a story character voiced by a computer. If a caller sounds in real distress, he steps out of the story and points them to help.</td></tr>
-    <tr><td class="w-id">Tested</td><td>A local Conversation Relay simulator speaks the protocol. An end-to-end suite runs whole calls against wrangler dev: a multi-turn story, memory recall on the second call, barge-in, gibberish, keypad, silence, "forget me", caps and forged tokens. 29 unit tests include Twilio's documented signature example. CI runs all of it on every pull request.</td></tr>
-    <tr><td class="w-id">What's next</td><td>Seasonal story arcs, a shared island where callers' choices appear in each other's calls, and more languages with Conversation Relay's language switching.</td></tr>
+    <tr><td class="w-id">Responsible by design</td><td>Phone numbers are never stored, only an HMAC. Memory is read only for a request Twilio signed, so nobody can hear another caller's greeting by faking a number. Memory is capped to a name, a few facts and a one-line summary. Per-caller caps come first; unsigned and simulator calls have their own buckets; a neuron budget keep it inside the Workers AI free allocation and bound Twilio spend. Asked sincerely, Wick says he is a story character voiced by a computer. If a caller sounds in real distress, he steps out of the story and points them to help.</td></tr>
+    <tr><td class="w-id">Tested</td><td>A local Conversation Relay simulator speaks the protocol. 23 end-to-end calls run against wrangler dev with webhooks signed as Twilio signs them: a multi-turn story, memory recall, the shared island (a stranger's puffin reaches the next caller, with no names), the storm intro and bell play message, barge-in, echo, gibberish, silence, "forget me", caps, forged tokens and forged or unsigned webhooks. 82 unit tests include Twilio's documented signature example. CI runs all of it on every pull request.</td></tr>
+    <tr><td class="w-id">What's next</td><td>Seasonal story arcs that the whole island unlocks together, island milestones (the hundredth puffin), and more languages with Conversation Relay's language switching.</td></tr>
   </table></div>
 
   <h3>Testing instructions for judges</h3>
   <div class="tbl"><table>
     <tr><th>Step</th><th>Text</th></tr>
-    <tr><td class="w-id">1</td><td>Call <b>+1 831 777 2747</b> (US). The line runs until at least 16 February 2027.</td></tr>
+    <tr><td class="w-id">1</td><td>Call <b>+1 831 777 2747</b> (US). You hear the storm, then Wick. The line runs until at least 16 February 2027.</td></tr>
     <tr><td class="w-id">2</td><td>Say hello and your name. Name the puffin. Mention something about your day.</td></tr>
-    <tr><td class="w-id">3</td><td>Talk over Wick mid-sentence: he stops at once. Press any key to ring the signal bell. Stay silent to hear him check on you.</td></tr>
-    <tr><td class="w-id">4</td><td>Say goodbye, or let Wick end the call on a cliffhanger. Then call again: he greets you by name, remembers your puffin and your news, and the story has moved on.</td></tr>
+    <tr><td class="w-id">3</td><td>Talk over Wick mid-sentence: he stops at once. Press any key: you hear the island's bell, then Wick reacts. Stay silent to hear him check on you.</td></tr>
+    <tr><td class="w-id">4</td><td>Say goodbye, or let Wick end the call on a cliffhanger. Then call again: he greets you by name, remembers your puffin and your news, tells you what other callers did on the island since, and the story has moved on.</td></tr>
     <tr><td class="w-id">Limits</td><td>Up to 6 calls per number per day. Wick wraps up after about 5 minutes, and every call ends by 6 minutes. Say "forget me" to reset your story.</td></tr>
-    <tr><td class="w-id">No phone?</td><td><code>git clone https://github.com/lcbasu/merrow-rock && cd merrow-rock && npm i && npm run sim -- --base https://merrow-rock.lokesh-4ec.workers.dev</code> lets you type to Wick through the same Conversation Relay protocol.</td></tr>
+    <tr><td class="w-id">No phone?</td><td><code>git clone https://github.com/lcbasu/merrow-rock && cd merrow-rock && npm i && npm run sim -- --base https://merrow-rock.lokesh-4ec.workers.dev</code> lets you type to Wick through the same Conversation Relay protocol. The simulator has its own memory (keyed to your terminal) and its own daily limit of 8 calls.</td></tr>
   </table></div>
 </section>
 
 <section id="mock">
   <h2>The call, start to finish</h2>
-  <p class="small">Real transcript from the live Worker, through the simulator, 18 Dec 2026. Lightly trimmed.</p>
+  <p class="small">Steps 1–3: real transcript from the live Worker, through the simulator, 18 Dec 2026, lightly trimmed. Step 4's island sentence is the exact format <code>islandNews()</code> renders (src/island.ts); which events appear depends on what other callers did.</p>
   <div class="mock">
     <h3>A · First call, then the call back</h3>
     <div class="mk-flow">
       <div class="mk-step">
-        <div class="mk-stephead"><span class="mk-stepn">1</span><span class="mk-stept">Call connects; Wick speaks instantly</span></div>
-        <p class="mk-where">Phone · TwiML welcomeGreeting</p>
-        <div class="mk-mail"><div class="mk-from">Wick</div>Hello? Hello! Goodness, this old telephone hasn't rung in eleven years. You've reached Merrow Rock lighthouse, I'm Wick, the keeper. Who have I got on the line?</div>
+        <div class="mk-stephead"><span class="mk-stepn">1</span><span class="mk-stept">Storm, then Wick speaks instantly</span></div>
+        <p class="mk-where">Phone · TwiML &lt;Play&gt; storm, then welcomeGreeting</p>
+        <div class="mk-mail"><div class="mk-from">(wind, rain, far thunder) · Wick</div>Hello? Hello! Goodness, this old telephone hasn't rung in eleven years. You've reached Merrow Rock lighthouse, I'm Wick, the keeper. Who have I got on the line?</div>
       </div>
       <div class="mk-arrow">caller gives a name</div>
       <div class="mk-step">
@@ -521,9 +523,9 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
       </div>
       <div class="mk-arrow">Neha calls again</div>
       <div class="mk-step">
-        <div class="mk-stephead"><span class="mk-stepn">4</span><span class="mk-stept">He remembers</span></div>
-        <p class="mk-where">Phone · greeting from D1 memory</p>
-        <div class="mk-mail"><div class="mk-from">Wick</div>Neha! You rang back! Pickle the puffin says hello, by the way. The fog's rolled in thick tonight... How's the new puppy doing?</div>
+        <div class="mk-stephead"><span class="mk-stepn">4</span><span class="mk-stept">He remembers, and the island moved on without her</span></div>
+        <p class="mk-where">Phone · greeting from D1 memory + shared island events</p>
+        <div class="mk-mail"><div class="mk-from">Wick</div>Neha! You rang back! Pickle the puffin says hello, by the way. Since you last rang, someone kept Old Bess burning through the storm, and the signal bell rang nine times from the far shore. The fog's rolled in thick tonight... How's the new puppy doing?</div>
       </div>
     </div>
   </div>
@@ -664,7 +666,7 @@ flowchart LR
 <script>
 (function () {
   // Task tracker data. Statuses: To do, In progress, Needs your decision, Blocked, Done, Moved.
-  var UPDATED = "18 December 2026, 15:30 IST";
+  var UPDATED = "19 December 2026, 14:30 IST";
   var STAGES = [
  {
   "k": "twilio",
@@ -758,12 +760,12 @@ flowchart LR
   "s": "wire",
   "st": "To do",
   "size": "S",
-  "t": "Turn on signature checks with the Twilio auth token",
+  "t": "URGENT: set the Twilio auth token (live memory is off until then)",
   "what": "Store the auth token as a Worker secret.",
-  "why": "/twiml then rejects any request Twilio didn't sign.",
+  "why": "Since 19 Dec /twiml personalises only signed requests. Without the token every call is treated as a first call: no memory, no island news. With it, unsigned requests get 403.",
   "how": "In ~/Developer/merrow-rock run: npx wrangler secret put TWILIO_AUTH_TOKEN and paste it at the prompt. Lokesh types it, never Claude.",
-  "done": "A curl to /twiml without a signature returns 403.",
-  "ref": "src/twilio.ts validTwilioRequest"
+  "done": "A curl POST to /twiml without a signature returns 403, and a second real call greets you by name.",
+  "ref": "src/webhook.ts voiceWebhook"
  },
  {
   "id": 8,
