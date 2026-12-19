@@ -39,7 +39,8 @@ flowchart LR
 
 | Part | What it does | File |
 |---|---|---|
-| `/twiml` | Validates `X-Twilio-Signature`, enforces daily caps, looks up the caller by `HMAC(number)`, and returns `<ConversationRelay>` with a personal `welcomeGreeting`, so Wick speaks instantly with no model call. | `src/index.ts`, `src/twilio.ts` |
+| `/twiml` | POST only. Validates `X-Twilio-Signature`, enforces daily caps, looks up the caller by `HMAC(number)`, and returns `<ConversationRelay>` with a personal `welcomeGreeting`, so Wick speaks instantly with no model call. Memory is read only for a signed request. | `src/webhook.ts`, `src/twilio.ts` |
+| `/sim/twiml` | The terminal simulator's own door: keyed by a random sim id (never a phone number), with its own daily call bucket and neuron ceiling. | `src/webhook.ts` |
 | `/ws` | Checks a short-lived signed token minted by `/twiml`, then hands the WebSocket to the call's Durable Object. | `src/index.ts` |
 | `CallSession` | Speaks the Conversation Relay protocol with the WebSocket Hibernation API. It streams model tokens as `text` messages and handles barge-in, silence, keypad presses and the end of the call. | `src/call.ts` |
 | Story | Character, six chapters plus a calm-seas epilogue, one story beat per turn, and in-character fixed lines. | `src/story.ts` |
@@ -60,14 +61,23 @@ Everything runs inside the Workers AI free allocation (10,000 neurons a day).
 | Guard | Default |
 |---|---|
 | Calls per caller per UTC day | 6 |
-| Calls per UTC day, all callers | 25 |
-| Switch to the 8B model after | 6,000 neurons today |
-| Stop new calls after | 9,000 neurons today |
+| Calls per UTC day, all callers (signed) | 25 |
+| Unsigned calls per UTC day (only while `TWILIO_AUTH_TOKEN` is unset; never personalised) | 25, own bucket |
+| Simulator calls per UTC day | 8, own bucket, max 1,200 neurons |
+| Switch to the 8B model after | 4,000 neurons today |
+| Stop new calls after | 6,500 neurons today (Porchlight has the other 3,500 of the free 10,000) |
 | Turns per call before Wick wraps up | 8 |
 | Wick starts wrapping up after | 5 minutes |
 | Hard stop: short goodbye, then the call ends | 6 minutes |
 
-A capped call gets a short in-character `<Say>` and a hang-up, so no relay session or model call is started. The global cap and call length also bound Twilio spend: Conversation Relay lists at $0.07 a minute plus about $0.0085 a minute for inbound US voice, so the worst case is 25 calls × 6 minutes, about $12, a day. Typical calls run 2–3 minutes. A measured 5–7-turn call uses about 150–210 neurons, including the end-of-call memory step.
+The per-caller cap is checked first, so a caller over their own limit never uses a shared slot. A capped call gets a short in-character `<Say>` and a hang-up, so no relay session or model call is started. The global cap and call length also bound Twilio spend: Conversation Relay lists at $0.07 a minute plus about $0.0085 a minute for inbound US voice, so the worst case is 25 calls × 6 minutes, about $12, a day. Typical calls run 2–3 minutes. A measured 5–7-turn call uses about 150–210 neurons, including the end-of-call memory step.
+
+### Security
+
+- `/twiml` accepts POST only. With `TWILIO_AUTH_TOKEN` set, any request without a valid `X-Twilio-Signature` gets a 403 before any counter or memory read.
+- Until the token is set, nobody can prove a request came from Twilio, so every call gets the first-call greeting, no memory is read or written, and unsigned calls count in their own bucket.
+- An unsigned request never chooses the call's Durable Object name (the CallSid).
+- The simulator's sim id lives in a separate HMAC namespace, so it can never reach a phone caller's memory.
 
 ### Privacy
 
@@ -83,7 +93,7 @@ npm run dev                           # uses your Cloudflare login for Workers A
 npm run sim                           # call Wick from your terminal
 ```
 
-`sim/simulator.mjs` plays Twilio's part. It POSTs the voice webhook, opens the `<ConversationRelay>` WebSocket, sends `setup` and `prompt` messages, and streams back Wick's `text` tokens. While a call is open:
+`sim/simulator.mjs` plays Twilio's part. It POSTs to `/sim/twiml` with a random id saved in `sim/.sim-id` (so Wick remembers your terminal; `--new` starts fresh), opens the `<ConversationRelay>` WebSocket, sends `setup` and `prompt` messages, and streams back Wick's `text` tokens. While a call is open:
 
 - `/int 3` barges in after three words;
 - `/dtmf 5` presses a key;
@@ -96,7 +106,7 @@ npm run sim                           # call Wick from your terminal
 ```sh
 npm run lint        # Biome + tsc
 npm test            # unit: signatures (Twilio's documented example), tokens, TwiML, story pacing, memory merge, hedging, text filters
-npm run test:e2e    # boots wrangler dev (mock model, local D1, real Durable Objects) and plays whole calls
+npm run test:e2e    # boots wrangler dev (mock model, local D1, real Durable Objects) and plays whole calls, signing webhooks as Twilio does
 ```
 
 The end-to-end suite covers:
@@ -109,7 +119,9 @@ The end-to-end suite covers:
 - silence;
 - "forget me";
 - the per-caller cap;
-- forged WebSocket tokens.
+- forged WebSocket tokens;
+- `/twiml` refusing GET, unsigned and forged-signature requests;
+- the simulator's own memory namespace and daily bucket.
 
 CI runs all three on every pull request.
 

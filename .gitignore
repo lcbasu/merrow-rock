@@ -10,3 +10,4 @@ film/stills/
 film/node_modules/
 coverage/
 .DS_Store
+sim/.sim-id

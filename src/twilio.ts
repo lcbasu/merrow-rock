@@ -58,6 +58,14 @@ export async function callerKey(salt: string, phone: string): Promise<string> {
   return b64url(await hmac("SHA-256", salt, phone.replace(/[^\d+]/g, "")));
 }
 
+/**
+ * Simulator key: HMAC over a separate namespace, so a simulator id can never collide with,
+ * or read, a phone caller's memory.
+ */
+export async function simKey(salt: string, simId: string): Promise<string> {
+  return b64url(await hmac("SHA-256", salt, `sim:${simId}`));
+}
+
 export interface WsClaims {
   /** Call SID: names the Durable Object for this call. */
   c: string;
@@ -65,6 +73,8 @@ export interface WsClaims {
   k: string | null;
   /** Expiry, epoch seconds. */
   e: number;
+  /** Cap bucket the call was admitted under ("phone" | "unverified" | "sim"). */
+  b?: string;
 }
 
 /** Short-lived token minted by /twiml so only Twilio-initiated calls can open /ws. */

@@ -8,7 +8,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { rmSync } from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { dial } from "../../sim/relay.mjs";
+import { dial, twilioSignature } from "../../sim/relay.mjs";
 
 const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../..");
 const port = 8788;
@@ -55,6 +55,10 @@ async function boot() {
   throw new Error(`wrangler dev did not start:\n${log}`);
 }
 
+// Matches TWILIO_AUTH_TOKEN in wrangler.jsonc env.test: the suite signs webhooks like Twilio.
+const TOKEN = "test-only-twilio-token";
+const form = (p) => new URLSearchParams(p);
+
 const results = [];
 async function test(name, fn) {
   const t0 = performance.now();
@@ -81,7 +85,7 @@ async function main() {
   await test("health and TwiML shape", async () => {
     const h = await (await fetch(`${base}/health`)).json();
     assert.equal(h.ok, true);
-    const call = await dial(base, { from: num(99) });
+    const call = await dial(base, { authToken: TOKEN, from: num(99) });
     assert.match(call.twiml, /<Connect><ConversationRelay /);
     assert.match(call.twiml, /url="ws:\/\/localhost:\d+\/ws\?t=/);
     assert.match(call.twiml, /interruptible="any"/);
@@ -108,7 +112,7 @@ async function main() {
   });
 
   await test("scripted multi-turn call ends with a cliffhanger", async () => {
-    const call = await dial(base, { from: num(1) });
+    const call = await dial(base, { authToken: TOKEN, from: num(1) });
     assert.match(call.greeting, /hasn't rung in eleven years/);
     const a = track(await call.ask("Hello there, my name is Asha."));
     assert.match(a.text, /Asha/);
@@ -124,7 +128,7 @@ async function main() {
   });
 
   await test("second call: Wick remembers name, puffin, and the exam", async () => {
-    const call = await dial(base, { from: num(1) });
+    const call = await dial(base, { authToken: TOKEN, from: num(1) });
     assert.match(call.greeting, /^Asha! You rang back!/);
     assert.match(call.greeting, /Pebble the puffin says hello/);
     assert.match(call.greeting, /fog/); // story moved on to chapter 2
@@ -136,7 +140,7 @@ async function main() {
   });
 
   await test("barge-in keeps only what the caller heard", async () => {
-    const call = await dial(base, { from: num(2) });
+    const call = await dial(base, { authToken: TOKEN, from: num(2) });
     call.say("Tell me about the storm, Wick.");
     const heard = await call.bargeIn(3);
     assert.ok(heard.split(/\s+/).length >= 3);
@@ -150,7 +154,7 @@ async function main() {
   });
 
   await test("Deepgram-style lowercase call: bare name after the greeting, puffin named, recalled next call", async () => {
-    let call = await dial(base, { from: num(10) });
+    let call = await dial(base, { authToken: TOKEN, from: num(10) });
     const a = await call.ask("lokesh");
     assert.match(a.text, /Lokesh/);
     const b = await call.ask("i just got back from work");
@@ -159,47 +163,47 @@ async function main() {
     call.hangup();
     await call.waitClosed();
     await new Promise((r) => setTimeout(r, 300));
-    call = await dial(base, { from: num(10) });
+    call = await dial(base, { authToken: TOKEN, from: num(10) });
     assert.match(call.greeting, /^Lokesh! You rang back! Biscuit the puffin says hello/);
     call.hangup();
   });
 
   await test("name split across two prompts ('my name is' | 'omar')", async () => {
-    let call = await dial(base, { from: num(11) });
+    let call = await dial(base, { authToken: TOKEN, from: num(11) });
     await call.ask("hi wick my name is");
     const r = await call.ask("omar");
     assert.match(r.text, /Omar/);
     call.hangup();
     await call.waitClosed();
-    call = await dial(base, { from: num(11) });
+    call = await dial(base, { authToken: TOKEN, from: num(11) });
     assert.match(call.greeting, /^Omar!/);
     call.hangup();
   });
 
   await test("memory is saved mid-call, before the call ends", async () => {
-    const first = await dial(base, { from: num(12) });
+    const first = await dial(base, { authToken: TOKEN, from: num(12) });
     await first.ask("hello this is priya calling from denver");
     await new Promise((r) => setTimeout(r, 500));
     // Same number rings again while the first call is still open.
-    const second = await dial(base, { from: num(12) });
+    const second = await dial(base, { authToken: TOKEN, from: num(12) });
     assert.match(second.greeting, /^Priya!/);
     second.hangup();
     first.hangup();
   });
 
   await test("hang-up in the middle of Wick's reply still saves the caller", async () => {
-    let call = await dial(base, { from: num(13) });
+    let call = await dial(base, { authToken: TOKEN, from: num(13) });
     call.say("i'm theo and i have a piano recital on sunday");
     await call.next((m) => m.type === "text" && m.token.trim());
     call.hangup(); // mid-stream
     await new Promise((r) => setTimeout(r, 1500));
-    call = await dial(base, { from: num(13) });
+    call = await dial(base, { authToken: TOKEN, from: num(13) });
     assert.match(call.greeting, /^Theo!/);
     call.hangup();
   });
 
   await test("false barge-in by speakerphone echo: Wick finishes his sentence", async () => {
-    const call = await dial(base, { from: num(14) });
+    const call = await dial(base, { authToken: TOKEN, from: num(14) });
     const full = (await call.ask("tell me about old bess")).text;
     const heard = full.split(" ").slice(0, 5).join(" ");
     call.send({ type: "interrupt", utteranceUntilInterrupt: heard, durationUntilInterruptMs: 1500 });
@@ -212,7 +216,7 @@ async function main() {
   });
 
   await test("'uh-huh' while Wick is talking is not a turn", async () => {
-    const call = await dial(base, { from: num(15) });
+    const call = await dial(base, { authToken: TOKEN, from: num(15) });
     await call.ask("hello there wick");
     call.say("uh huh");
     await assert.rejects(
@@ -225,7 +229,7 @@ async function main() {
   });
 
   await test("gibberish gets a crackly-line reply without the model", async () => {
-    const call = await dial(base, { from: num(3) });
+    const call = await dial(base, { authToken: TOKEN, from: num(3) });
     const r = await call.ask("...");
     assert.match(r.text, /line crackled|half of that|chewing up the line/);
     assert.ok(r.ttftMs < 500, `canned reply should be instant, got ${r.ttftMs}`);
@@ -234,7 +238,7 @@ async function main() {
   });
 
   await test("keypad press rings the signal bell", async () => {
-    const call = await dial(base, { from: num(4) });
+    const call = await dial(base, { authToken: TOKEN, from: num(4) });
     call.press("3");
     const r = track(await call.reply());
     assert.ok(r.text.length > 10);
@@ -242,7 +246,7 @@ async function main() {
   });
 
   await test("silence: two nudges, then a warm goodbye and hang-up", async () => {
-    const call = await dial(base, { from: num(5) });
+    const call = await dial(base, { authToken: TOKEN, from: num(5) });
     const n1 = await call.reply(30000);
     assert.match(n1.text, /still there/i);
     const n2 = await call.reply(30000);
@@ -254,7 +258,7 @@ async function main() {
   });
 
   await test("hard call-length limit ends even a busy call (HARD_MAX_CALL_SECONDS=35 in test env)", async () => {
-    const call = await dial(base, { from: num(8) });
+    const call = await dial(base, { authToken: TOKEN, from: num(8) });
     const t0 = performance.now();
     let last = "";
     // Keep the line busy with noise: never silent, never a story turn, so only the hard stop can end it.
@@ -274,29 +278,89 @@ async function main() {
   });
 
   await test("'forget me' erases the caller", async () => {
-    let call = await dial(base, { from: num(6) });
+    let call = await dial(base, { authToken: TOKEN, from: num(6) });
     await call.ask("My name is Theo.");
     call.hangup();
     await call.waitClosed();
-    call = await dial(base, { from: num(6) });
+    call = await dial(base, { authToken: TOKEN, from: num(6) });
     assert.match(call.greeting, /^Theo!/);
     const r = await call.ask("Please forget me.");
     assert.match(r.text, /tide wash it all away/);
     await call.waitEnd();
     await call.waitClosed();
-    call = await dial(base, { from: num(6) });
+    call = await dial(base, { authToken: TOKEN, from: num(6) });
     assert.match(call.greeting, /hasn't rung in eleven years/);
     call.hangup();
+  });
+
+  await test("/twiml refuses GET (no personal greeting from a query string)", async () => {
+    const r = await fetch(`${base}/twiml?From=${encodeURIComponent(num(1))}`);
+    assert.equal(r.status, 405);
+    assert.equal(r.headers.get("allow"), "POST");
+    assert.doesNotMatch(await r.text(), /Asha/);
+  });
+
+  await test("/twiml refuses an unsigned or forged POST once the auth token is set", async () => {
+    const params = { CallSid: `CA${"0".repeat(32)}`, From: num(1), To: "+15550109999" };
+    const unsigned = await fetch(`${base}/twiml`, { method: "POST", body: form(params) });
+    assert.equal(unsigned.status, 403);
+    assert.doesNotMatch(await unsigned.text(), /Asha/);
+    // A signature made for a different caller does not carry over.
+    const other = { ...params, From: num(98) };
+    const forged = await fetch(`${base}/twiml`, {
+      method: "POST",
+      body: form(params),
+      headers: { "X-Twilio-Signature": twilioSignature(TOKEN, `${base}/twiml`, other) },
+    });
+    assert.equal(forged.status, 403);
+    const wrongKey = await fetch(`${base}/twiml`, {
+      method: "POST",
+      body: form(params),
+      headers: { "X-Twilio-Signature": twilioSignature("not-the-token", `${base}/twiml`, params) },
+    });
+    assert.equal(wrongKey.status, 403);
+  });
+
+  await test("simulator door: own memory, never a phone caller's", async () => {
+    const simId = `e2e${run}simulatoraaaa`;
+    // Same From as Asha's phone: the sim door ignores it.
+    let call = await dial(base, { simId, from: num(1) });
+    assert.match(call.greeting, /hasn't rung in eleven years/);
+    await call.ask("my name is zara");
+    call.hangup();
+    await call.waitClosed();
+    call = await dial(base, { simId });
+    assert.match(call.greeting, /^Zara!/);
+    call.hangup();
+    // Asha's phone memory is untouched by the sim call.
+    const phone = await dial(base, { authToken: TOKEN, from: num(1) });
+    assert.match(phone.greeting, /^Asha!/);
+    phone.hangup();
+    const bad = await fetch(`${base}/sim/twiml`, { method: "POST", body: form({ SimId: "short" }) });
+    assert.equal(bad.status, 400);
+  });
+
+  await test("simulator has its own daily bucket (MAX_CALLS_SIM=3): phone calls still get through", async () => {
+    // Two sim calls already happened above; the third is allowed, the fourth is turned away.
+    const third = await dial(base, { simId: `e2e${run}simulatorbbbb` });
+    assert.ok(!third.rejected);
+    third.hangup();
+    const fourth = await dial(base, { simId: `e2e${run}simulatorcccc` });
+    assert.equal(fourth.rejected, true);
+    assert.match(fourth.say, /line's very busy/);
+    const phone = await dial(base, { authToken: TOKEN, from: num(97) });
+    assert.ok(!phone.rejected, "a sim flood must not close the phone line");
+    phone.hangup();
   });
 
   await test("per-caller daily cap answers with <Say> and no relay session", async () => {
     // MAX_CALLS_PER_CALLER=4 in the test env; number 7 calls five times.
     for (let i = 0; i < 4; i++) {
-      const c = await dial(base, { from: num(7) });
+      const c = await dial(base, { authToken: TOKEN, from: num(7) });
       assert.ok(!c.rejected);
       c.hangup();
     }
-    const fifth = await dial(base, { from: num(7) });
+    const fifth = await dial(base, { authToken: TOKEN, from: num(7) });
     assert.equal(fifth.rejected, true);
     assert.match(fifth.say, /rung a lot today/);
   });
