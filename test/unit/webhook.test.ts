@@ -8,11 +8,18 @@ class FakeD1 {
   usage = new Map<string, number>();
   callers = new Map<string, Record<string, unknown>>();
   callerReads = 0;
+  island: { kind: string; n: number; at: number }[] = [];
   prepare(sql: string) {
     const db = this;
     return {
       bind(...args: unknown[]) {
         return {
+          async all<T>(): Promise<{ results: T[] }> {
+            if (!sql.includes("FROM island_events")) throw new Error(`unexpected SQL: ${sql}`);
+            const sums = new Map<string, number>();
+            for (const e of db.island) if (e.at > Number(args[0])) sums.set(e.kind, (sums.get(e.kind) ?? 0) + e.n);
+            return { results: [...sums].map(([kind, n]) => ({ kind, n }) as T) };
+          },
           async first<T>(): Promise<T | null> {
             if (sql.startsWith("INSERT INTO usage")) {
               const k = `${args[0]}|${args[1]}`;
@@ -222,5 +229,46 @@ describe("voice webhook: simulator door", () => {
     db.usage.set(`${day}|neurons:sim`, 1000); // 100 neurons in tenths: the sim ceiling
     expect(await body(await post(env(), sim("dddddddddddddddd"), { url: SIM_URL }))).toContain("line's very busy");
     expect(await body(await post(env(), call()))).toContain("<ConversationRelay");
+  });
+});
+
+describe("voice webhook: shared island", () => {
+  const e = () => env({ TWILIO_AUTH_TOKEN: AUTH });
+  beforeEach(() => {
+    const now = Date.now();
+    db.callers.set(ashaKey, { ...(db.callers.get(ashaKey) ?? {}), last_call_at: now - 3_600_000 });
+    db.island.push(
+      { kind: "lamp", n: 1, at: now - 60_000 },
+      { kind: "bell", n: 4, at: now - 30_000 },
+      { kind: "bell", n: 5, at: now - 20_000 },
+      { kind: "puffin", n: 1, at: now - 7_200_000 }, // before Asha's last call: not news to her
+      { kind: "Asha's secret", n: 1, at: now - 10_000 }, // not an allowed kind: ignored
+    );
+  });
+
+  it("a returning signed caller hears what others did since their last call", async () => {
+    const res = await post(e(), call(), { sign: AUTH });
+    const text = await body(res);
+    expect(text).toContain(
+      "Since you last rang, someone helped keep Old Bess burning through the storm, and the signal bell rang nine times from the far shore.",
+    );
+    expect(text).not.toContain("puffin chick");
+    expect(text).not.toContain("secret");
+    expect((await claims(res))?.n).toMatch(/^Since you last rang/);
+  });
+
+  it("first-time and unverified callers get no island news", async () => {
+    const fresh = await body(await post(e(), call("+15550400001"), { sign: AUTH }));
+    expect(fresh).not.toContain("Since you last rang");
+    const unsigned = await post(env(), call());
+    expect(await body(unsigned)).not.toContain("Since you last rang");
+    expect((await claims(unsigned))?.n).toBeUndefined();
+  });
+
+  it("plays the storm before Wick picks up, unless switched off", async () => {
+    expect(await body(await post(e(), call(), { sign: AUTH }))).toContain(
+      "<Response><Play>https://merrow.example/audio/storm.mp3</Play><Connect>",
+    );
+    expect(await body(await post(env({ INTRO_SOUND: "off" }), call()))).not.toContain("<Play>");
   });
 });

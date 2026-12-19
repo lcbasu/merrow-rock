@@ -8,8 +8,9 @@
 // no memory is read or written.
 
 import { type Env, num } from "./env";
+import { eventsSince, islandNews, safeNews } from "./island";
 import { admit, type Bucket, loadCaller } from "./memory";
-import { type CallerMemory, greeting, LINES, NEW_CALLER } from "./story";
+import { type CallerMemory, greeting, isReturning, LINES, NEW_CALLER } from "./story";
 import { callerKey, relayTwiml, sayTwiml, signWsToken, simKey, validTwilioRequest } from "./twilio";
 
 const HINTS = "Wick, Merrow Rock, Old Bess, puffin, Odette, lighthouse, keeper";
@@ -85,21 +86,34 @@ export async function voiceWebhook(request: Request, env: Env, url: URL, door: "
 
   const memoryKey = trusted ? key : null;
   const memory: CallerMemory = memoryKey ? await loadCaller(env.DB, memoryKey) : { ...NEW_CALLER };
+  // The shared island: a returning caller hears what other (anonymous) callers did since.
+  let news = "";
+  if (memoryKey && isReturning(memory)) {
+    const since = Math.max(memory.lastCallAt ?? now - 86_400_000, now - 7 * 86_400_000);
+    news = await eventsSince(env.DB, since)
+      .then((c) => safeNews(islandNews(c)))
+      .catch((err) => {
+        console.error(JSON.stringify({ ev: "island_read", ok: false, error: String(err) }));
+        return "";
+      });
+  }
   const token = await signWsToken(env.WS_SECRET, {
     c: callSid,
     k: memoryKey,
     e: Math.floor(now / 1000) + 120,
     b: bucket,
+    ...(news ? { n: news } : {}),
   });
   const scheme = url.protocol === "http:" ? "ws" : "wss";
   return xml(
     relayTwiml({
       wsUrl: `${scheme}://${url.host}/ws?t=${token}`,
-      greeting: greeting(memory),
+      greeting: greeting(memory, news),
       ttsProvider: env.TTS_PROVIDER,
       voice: env.VOICE,
       language: env.LANGUAGE,
       hints: HINTS,
+      introUrl: env.INTRO_SOUND === "off" ? undefined : `${url.origin}/audio/storm.mp3`,
     }),
   );
 }

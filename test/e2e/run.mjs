@@ -94,6 +94,19 @@ async function main() {
     call.hangup();
   });
 
+  await test("a storm plays before Wick picks up, served as a static asset", async () => {
+    const call = await dial(base, { authToken: TOKEN, from: num(96) });
+    const src = /<Play>([^<]+)<\/Play><Connect>/.exec(call.twiml)?.[1];
+    assert.match(src ?? "", /^http:\/\/localhost:\d+\/audio\/storm\.mp3$/);
+    call.hangup();
+    for (const f of ["storm", "bell"]) {
+      const r = await fetch(`${base}/audio/${f}.mp3`);
+      assert.equal(r.status, 200, f);
+      assert.match(r.headers.get("content-type") ?? "", /audio\/mpeg/);
+      assert.ok((await r.arrayBuffer()).byteLength > 5000);
+    }
+  });
+
   await test("/ws rejects a forged token", async () => {
     const status = await new Promise((resolve) => {
       const req = http.get(`${base}/ws?t=abc.def`, {
@@ -237,9 +250,14 @@ async function main() {
     return `${r.ttftMs.toFixed(0)} ms`;
   });
 
-  await test("keypad press rings the signal bell", async () => {
+  await test("keypad press rings the signal bell: a real bell plays, then Wick reacts", async () => {
     const call = await dial(base, { authToken: TOKEN, from: num(4) });
     call.press("3");
+    const play = await call.next((m) => m.type === "play" || m.type === "text");
+    assert.equal(play.type, "play", "the bell must play before Wick speaks");
+    assert.match(play.source, /\/audio\/bell\.mp3$/);
+    assert.equal(play.loop, 2);
+    assert.equal(play.preemptible, false);
     const r = track(await call.reply());
     assert.ok(r.text.length > 10);
     call.hangup();
@@ -291,6 +309,32 @@ async function main() {
     call = await dial(base, { authToken: TOKEN, from: num(6) });
     assert.match(call.greeting, /hasn't rung in eleven years/);
     call.hangup();
+  });
+
+  await test("shared island: what one caller does, the next caller hears about, anonymously", async () => {
+    // Bea rings first, so she is a returning caller next time.
+    let bea = await dial(base, { authToken: TOKEN, from: num(30) });
+    await bea.ask("hello wick my name is bea");
+    bea.hangup();
+    await bea.waitClosed();
+    await new Promise((r) => setTimeout(r, 600));
+    // Zed, a stranger, names a puffin and rings the bell.
+    const zed = await dial(base, { authToken: TOKEN, from: num(31) });
+    await zed.ask("zed");
+    await zed.ask("i just got back from work");
+    await zed.ask("let's call it marmalade");
+    zed.press("2");
+    await zed.reply();
+    zed.hangup();
+    await zed.waitClosed();
+    await new Promise((r) => setTimeout(r, 600));
+    bea = await dial(base, { authToken: TOKEN, from: num(30) });
+    assert.match(bea.greeting, /^Bea! You rang back! Since you last rang, /);
+    assert.match(bea.greeting, /someone named a new puffin chick/);
+    assert.match(bea.greeting, /signal bell rang/);
+    assert.doesNotMatch(bea.greeting, /marmalade|zed/i, "nothing personal from another caller");
+    bea.hangup();
+    return bea.greeting.slice(0, 120);
   });
 
   await test("/twiml refuses GET (no personal greeting from a query string)", async () => {
