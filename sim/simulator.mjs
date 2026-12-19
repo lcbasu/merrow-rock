@@ -2,11 +2,14 @@
 // Call Keeper Wick without a phone. Type what you would say; Wick's reply streams back.
 //
 //   node sim/simulator.mjs                               # interactive, http://localhost:8787
-//   node sim/simulator.mjs --base https://merrow-rock.example.workers.dev --from +15551234567
+//   node sim/simulator.mjs --base https://merrow-rock.lokesh-4ec.workers.dev
+//   node sim/simulator.mjs --new                         # forget this terminal, start fresh
 //   node sim/simulator.mjs --script "Hello|My name is Asha|Call the puffin Pebble|Bye"
 //
 // Commands while interactive: /int N (barge in after N words of the next reply),
 // /dtmf D (press a key), /wait (stay silent until Wick speaks), /quit (hang up).
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createInterface } from "node:readline/promises";
 import { dial } from "./relay.mjs";
 
@@ -22,9 +25,16 @@ const args = Object.fromEntries(
     }),
 );
 const base = args.base ?? "http://localhost:8787";
-const from = args.from ?? "+15550100001";
-
-const call = await dial(base, { from });
+// The simulator calls POST /sim/twiml with a random id saved next to this file, so Wick
+// remembers this terminal between runs. It never claims a phone number. Self-hosters can
+// sign a real /twiml request instead with SIM_TWILIO_AUTH_TOKEN (read from the environment).
+const idFile = new URL("./.sim-id", import.meta.url);
+if (args.new || !existsSync(idFile)) writeFileSync(idFile, randomBytes(16).toString("hex"));
+const simId = readFileSync(idFile, "utf8").trim();
+const authToken = process.env.SIM_TWILIO_AUTH_TOKEN;
+const call = authToken
+  ? await dial(base, { from: args.from ?? "+15550100001", authToken })
+  : await dial(base, { simId });
 if (call.rejected) {
   console.log(`Twilio would say and hang up: ${call.say}`);
   process.exit(0);

@@ -26,7 +26,13 @@
     "LANGUAGE": "en-US",
     "PHONE_NUMBER": "+1 831 777 2747",
     "MAX_CALLS_PER_CALLER": "6",
+    // Signed phone calls. Per-caller is the main limit; this is the backstop on Twilio spend.
     "MAX_CALLS_GLOBAL": "25",
+    // Unsigned calls (only while TWILIO_AUTH_TOKEN is unset): own bucket, never personalised.
+    "MAX_CALLS_UNVERIFIED": "25",
+    // Terminal simulator (POST /sim/twiml): own bucket and its own neuron ceiling.
+    "MAX_CALLS_SIM": "8",
+    "SIM_NEURON_BUDGET": "1200",
     "NEURON_BUDGET": "6500",
     "NEURON_SOFT_BUDGET": "4000",
     "SILENCE_MS": "8000",
@@ -59,7 +65,10 @@
         "LANGUAGE": "en-US",
         "PHONE_NUMBER": "",
         "MAX_CALLS_PER_CALLER": "4",
-        "MAX_CALLS_GLOBAL": "40",
+        "MAX_CALLS_GLOBAL": "60",
+        "MAX_CALLS_UNVERIFIED": "5",
+        "MAX_CALLS_SIM": "3",
+        "SIM_NEURON_BUDGET": "1000",
         "NEURON_BUDGET": "9000",
         "NEURON_SOFT_BUDGET": "6000",
         "SILENCE_MS": "1200",
@@ -67,6 +76,8 @@
         "MAX_CALL_SECONDS": "300",
         "HARD_MAX_CALL_SECONDS": "35",
         "WS_SECRET": "test-only-ws-secret",
+        // Test-only: lets the e2e suite sign webhooks exactly as Twilio does.
+        "TWILIO_AUTH_TOKEN": "test-only-twilio-token",
         "HASH_SALT": "test-only-salt"
       }
     }

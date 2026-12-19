@@ -10,6 +10,7 @@ import { complete, type Hedged, hedge, type Msg, neurons, streamChat } from "./l
 import {
   addNeurons,
   applyOutcome,
+  type Bucket,
   forgetCaller,
   loadCaller,
   neuronsToday,
@@ -36,6 +37,8 @@ type Phase = "talk" | "ending" | "ended";
 interface CallState {
   callSid: string;
   key: string | null;
+  /** Cap bucket the call was admitted under (simulator neurons are also counted on their own). */
+  bucket: Bucket;
   memory: CallerMemory;
   history: Msg[];
   turns: number;
@@ -96,6 +99,7 @@ export class CallSession extends DurableObject<Env> {
     this.s = {
       callSid: request.headers.get("x-call-sid") ?? "unknown",
       key: request.headers.get("x-caller-key") || null,
+      bucket: (["phone", "unverified", "sim"] as const).find((b) => b === request.headers.get("x-bucket")) ?? "phone",
       memory: { ...NEW_CALLER },
       history: [],
       turns: 0,
@@ -629,7 +633,7 @@ export class CallSession extends DurableObject<Env> {
       );
     }
     try {
-      if (s.neurons > 0) await addNeurons(this.env.DB, now, s.neurons);
+      if (s.neurons > 0) await addNeurons(this.env.DB, now, s.neurons, s.bucket);
     } catch (err) {
       console.error(JSON.stringify({ ev: "neurons_write", ok: false, error: String(err) }));
     }

@@ -134,33 +134,68 @@ export async function readCounter(db: D1Database, day: string, key: string): Pro
   return row?.n ?? 0;
 }
 
+/**
+ * Which daily bucket a call counts against. Only "phone" requests carry a verified Twilio
+ * signature, so only they can read or write a caller's memory; the other two can never
+ * exhaust the phone callers' budget.
+ *   phone       signed by Twilio (TWILIO_AUTH_TOKEN set and the signature checks out)
+ *   unverified  no auth token configured yet: the From number cannot be trusted
+ *   sim         the terminal simulator (POST /sim/twiml), keyed by its own random id
+ */
+export type Bucket = "phone" | "unverified" | "sim";
+
 export interface Caps {
   perCaller: number;
-  global: number;
+  /** Calls per UTC day for the whole bucket. */
+  bucket: number;
+  /** Daily estimated neurons for everything; past it, no bucket admits new calls. */
   neuronBudget: number;
+  /** Daily neurons the simulator alone may spend (sim bucket only). */
+  simNeuronBudget?: number;
 }
 
 export type Admission = "ok" | "caller-cap" | "closed";
 
+/** Counter names. Phone keys keep their original names so live counters carry over. */
+export function counterKeys(bucket: Bucket, key: string | null): { bucket: string; caller: string | null } {
+  if (bucket === "phone") return { bucket: "calls", caller: key ? `calls:${key}` : null };
+  const p = bucket === "sim" ? "s" : "u";
+  return { bucket: `calls:${bucket}`, caller: key ? `calls:${p}:${key}` : null };
+}
+
 /**
- * Counts the call against today's caps before any paid work starts. Neurons are stored
- * as integers in tenths to keep the counter exact.
+ * Counts the call against today's caps before any paid work starts. The per-caller cap is
+ * checked first, so a caller who is over their own limit never uses up a bucket slot that
+ * someone else could have had. Neurons are stored as integers in tenths to keep the counter exact.
  */
-export async function admit(db: D1Database, key: string | null, caps: Caps, now: number): Promise<Admission> {
+export async function admit(
+  db: D1Database,
+  bucket: Bucket,
+  key: string | null,
+  caps: Caps,
+  now: number,
+): Promise<Admission> {
   const day = utcDay(now);
   const neuronsTenths = await readCounter(db, day, "neurons");
   if (neuronsTenths / 10 >= caps.neuronBudget) return "closed";
-  const global = await bump(db, day, "calls", 1);
-  if (global > caps.global) return "closed";
-  if (key) {
-    const mine = await bump(db, day, `calls:${key}`, 1);
+  if (bucket === "sim" && caps.simNeuronBudget !== undefined) {
+    const sim = await readCounter(db, day, "neurons:sim");
+    if (sim / 10 >= caps.simNeuronBudget) return "closed";
+  }
+  const names = counterKeys(bucket, key);
+  if (names.caller) {
+    const mine = await bump(db, day, names.caller, 1);
     if (mine > caps.perCaller) return "caller-cap";
   }
+  const total = await bump(db, day, names.bucket, 1);
+  if (total > caps.bucket) return "closed";
   return "ok";
 }
 
-export async function addNeurons(db: D1Database, now: number, amount: number): Promise<number> {
-  return (await bump(db, utcDay(now), "neurons", Math.round(amount * 10))) / 10;
+export async function addNeurons(db: D1Database, now: number, amount: number, bucket?: Bucket): Promise<number> {
+  const tenths = Math.round(amount * 10);
+  if (bucket === "sim") await bump(db, utcDay(now), "neurons:sim", tenths);
+  return (await bump(db, utcDay(now), "neurons", tenths)) / 10;
 }
 
 export async function neuronsToday(db: D1Database, now: number): Promise<number> {

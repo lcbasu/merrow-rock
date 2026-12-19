@@ -4,33 +4,53 @@
 // "text" tokens. It can also barge in ("interrupt"), press keys ("dtmf") and stay silent.
 // Protocol: https://www.twilio.com/docs/voice/conversationrelay/websocket-messages
 
+const xmlDecode = (s) =>
+  s
+    .replace(/&quot;/g, '"')
+    .replace(/&apos;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&");
 const attr = (xml, name) => {
   const m = new RegExp(`${name}="([^"]*)"`).exec(xml);
-  return m
-    ? m[1]
-        .replace(/&quot;/g, '"')
-        .replace(/&apos;/g, "'")
-        .replace(/&lt;/g, "<")
-        .replace(/&gt;/g, ">")
-        .replace(/&amp;/g, "&")
-    : null;
+  return m ? xmlDecode(m[1]) : null;
 };
 
-export async function dial(base, { from = "+15550100001", to = "+15550109999", callSid } = {}) {
+import { createHmac } from "node:crypto";
+
+/** X-Twilio-Signature: base64(HMAC-SHA1(authToken, url + sorted key+value pairs)). */
+export function twilioSignature(authToken, url, params) {
+  const data = Object.keys(params)
+    .sort()
+    .reduce((acc, k) => acc + k + params[k], url);
+  return createHmac("sha1", authToken).update(data).digest("base64");
+}
+
+/**
+ * Place a call.
+ *   { simId }      POST /sim/twiml: the simulator's own door and cap bucket. Memory is keyed
+ *                  by the sim id, never by a phone number.
+ *   { authToken }  POST /twiml signed exactly as Twilio signs it (local or self-hosted only).
+ *   neither        POST /twiml unsigned: the server treats it as an anonymous first call.
+ */
+export async function dial(base, { from = "+15550100001", to = "+15550109999", callSid, simId, authToken } = {}) {
   const sid = callSid ?? `CA${crypto.randomUUID().replace(/-/g, "")}`;
-  const body = new URLSearchParams({
+  const params = {
     CallSid: sid,
     AccountSid: "ACsimulator",
     From: from,
     To: to,
     CallStatus: "ringing",
     Direction: "inbound",
-  });
-  const res = await fetch(`${base}/twiml`, { method: "POST", body });
+  };
+  if (simId) params.SimId = simId;
+  const endpoint = `${base}${simId ? "/sim/twiml" : "/twiml"}`;
+  const headers = authToken && !simId ? { "X-Twilio-Signature": twilioSignature(authToken, endpoint, params) } : {};
+  const res = await fetch(endpoint, { method: "POST", body: new URLSearchParams(params), headers });
   const twiml = await res.text();
   if (!res.ok) throw new Error(`/twiml ${res.status}: ${twiml}`);
   const url = attr(twiml, "url");
-  if (!url) return { rejected: true, twiml, say: /<Say[^>]*>([^<]*)<\/Say>/.exec(twiml)?.[1] ?? "" };
+  if (!url) return { rejected: true, twiml, say: xmlDecode(/<Say[^>]*>([^<]*)<\/Say>/.exec(twiml)?.[1] ?? "") };
   const call = new Call(sid, from, url, attr(twiml, "welcomeGreeting") ?? "", twiml);
   await call.connect();
   return call;

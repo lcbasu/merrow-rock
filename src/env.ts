@@ -22,7 +22,14 @@ export interface Env {
   PHONE_NUMBER?: string;
 
   MAX_CALLS_PER_CALLER: string;
+  /** Signed (verified) phone calls per UTC day, all callers. */
   MAX_CALLS_GLOBAL: string;
+  /** Unsigned phone calls per UTC day (only reachable while TWILIO_AUTH_TOKEN is unset). */
+  MAX_CALLS_UNVERIFIED?: string;
+  /** Simulator calls per UTC day (POST /sim/twiml), all sim ids. */
+  MAX_CALLS_SIM?: string;
+  /** Daily neurons the simulator alone may spend, so it can never starve phone callers. */
+  SIM_NEURON_BUDGET?: string;
   /** Daily estimated neurons after which new calls are turned away (free allocation is 10,000). */
   NEURON_BUDGET: string;
   /** Daily estimated neurons after which new calls use the cheaper fallback model. */
