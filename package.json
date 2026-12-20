@@ -15,6 +15,7 @@
     "format": "biome check --write .",
     "test": "vitest run test/unit",
     "test:e2e": "node test/e2e/run.mjs",
+    "smoke": "node scripts/smoke.mjs",
     "sim": "node sim/simulator.mjs"
   },
   "devDependencies": {

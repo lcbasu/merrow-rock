@@ -464,7 +464,7 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
     <tr><td class="w-id">Sound</td><td>Phone on speaker, 30 cm from the Mac mic, in a quiet room. In QuickTime choose Options › Microphone: MacBook mic. iOS screen recording does not capture call audio, so don't rely on it.</td></tr>
     <tr><td class="w-id">Calling from India</td><td>A US number costs international rates. A VoIP app with US calling gives the cleanest sound if it runs on the Mac (record system audio). Otherwise use a phone with an international pack.</td></tr>
     <tr><td class="w-id">Takes</td><td>L1–L3 come from one call (start recording before dialling). Then make the island move: a friend rings and names a puffin, or run <code>npm run sim -- --base https://merrow-rock.lokesh-4ec.workers.dev --script "hi wick|i'm sam|i just got back from work|let's call it pebble"</code>. Then call back for L4; its first 15 seconds become L0. Do two full takes and keep the better one.</td></tr>
-    <tr><td class="w-id">Before the shoot</td><td><code>TWILIO_AUTH_TOKEN</code> must be set as a Worker secret, or the call back is treated as a first call (no name, no island news).</td></tr>
+    <tr><td class="w-id">Before the shoot</td><td>Token set and signed (20 Dec). Run <code>npm run smoke</code> first; call 1 of <a href="manual-test.html">manual-test.html</a> resets your memory, so the film's first call is a true first call.</td></tr>
     <tr><td class="w-id">Files</td><td>Save as film/footage/L1.mp4 … L4.mp4. The folder is gitignored, so footage stays local; only the final film goes to YouTube.</td></tr>
   </table></div>
 </section>
@@ -568,7 +568,7 @@ flowchart LR
 <script>
 (function () {
   // Task tracker data. Statuses: To do, In progress, Needs your decision, Blocked, Done, Moved.
-  var UPDATED = "19 December 2026, 14:30 IST";
+  var UPDATED = "20 December 2026, 20:30 IST";
   var STAGES = [
  {
   "k": "built",
@@ -612,13 +612,13 @@ flowchart LR
  {
   "id": 3,
   "s": "shoot",
-  "st": "Blocked",
+  "st": "Done",
   "size": "S",
   "t": "Point the number at /twiml",
   "what": "Coordinator/main session sets the Voice webhook.",
   "why": "No live call before this.",
   "how": "See docs/submission.html task 6.",
-  "done": "A test call reaches Wick.",
+  "done": "Done: the number reaches /twiml and calls are signed (20 Dec).",
   "ref": ""
  },
  {

@@ -23,6 +23,15 @@ function fake(words: string[], firstDelay: number, gap = 5): StreamResult & { ca
   };
 }
 
+function failing(afterMs: number): StreamResult {
+  async function* tokens(): AsyncGenerator<string, void, void> {
+    await new Promise((r) => setTimeout(r, afterMs));
+    if (afterMs >= 0) throw new Error("3040: capacity temporarily exceeded");
+    yield* [];
+  }
+  return { tokens: tokens(), usage: { input: 100, output: 0 }, cancel: () => {} };
+}
+
 async function collect(s: StreamResult): Promise<string> {
   let out = "";
   for await (const t of s.tokens) out += t;
@@ -70,5 +79,50 @@ describe("hedged requests", () => {
     expect(await collect(h)).toBe("a");
     expect(h.winner()).toBe("primary");
     expect(fb.cancelled()).toBe(true);
+  });
+
+  it("fails over to the fallback at once when the primary errors before its first token", async () => {
+    let fallbackStarted = 0;
+    const t0 = Date.now();
+    const h = hedge(
+      () => failing(5),
+      () => {
+        fallbackStarted = Date.now() - t0;
+        return fake(["x", "y"], 5);
+      },
+      1500,
+    );
+    expect(await collect(h)).toBe("xy");
+    expect(h.winner()).toBe("fallback");
+    expect(fallbackStarted).toBeLessThan(200); // not after the 1.5 s hedge delay
+  });
+
+  it("an erroring fallback does not beat a slow primary that does answer", async () => {
+    const h = hedge(
+      () => fake(["a", "b"], 150),
+      () => failing(5),
+      30,
+    );
+    expect(await collect(h)).toBe("ab");
+    expect(h.winner()).toBe("primary");
+  });
+
+  it("a stalled primary that then errors hands over to the fallback", async () => {
+    const h = hedge(
+      () => failing(60),
+      () => fake(["x"], 120),
+      30,
+    );
+    expect(await collect(h)).toBe("x");
+    expect(h.winner()).toBe("fallback");
+  });
+
+  it("throws when both models fail, so the caller hears the in-character line", async () => {
+    const h = hedge(
+      () => failing(5),
+      () => failing(5),
+      1500,
+    );
+    await expect(collect(h)).rejects.toThrow(/capacity/);
   });
 });

@@ -46,6 +46,7 @@ export interface StreamOpts {
 
 export function streamChat(env: LlmEnv, model: string, messages: Msg[], opts: StreamOpts): StreamResult {
   if (env.LLM_MODE === "mock" || !env.AI) {
+    if (mockOutage(messages, model, false)) return failingStream(model);
     // MOCK_SLOW_MODEL lets tests make one model stall so hedging and fillers can be exercised.
     const slow = env.MOCK_SLOW_MODEL && env.MOCK_SLOW_MODEL === model ? 4000 : 0;
     return mockStream(messages, Number(env.MOCK_TOKEN_MS ?? 25), slow);
@@ -132,7 +133,10 @@ export async function complete(
   messages: Msg[],
   maxTokens: number,
 ): Promise<{ text: string; usage: Usage }> {
-  if (env.LLM_MODE === "mock" || !env.AI) return { text: mockExtract(messages), usage: { input: 0, output: 0 } };
+  if (env.LLM_MODE === "mock" || !env.AI) {
+    if (mockOutage(messages, model, true)) throw new Error(`mock outage: ${model}`);
+    return { text: mockExtract(messages), usage: { input: 0, output: 0 } };
+  }
   const res = (await env.AI.run(
     model as keyof AiModels,
     {
@@ -153,6 +157,36 @@ export async function complete(
 
 // ---------------------------------------------------------------------------
 // Mock model: deterministic, streams word by word so barge-in can be tested.
+
+/**
+ * Test-only fault injection. Mock mode only: production binds Workers AI and never runs the mock.
+ * A caller line containing "outage:<model>" makes that mock model fail before its first token,
+ * the way a Workers AI capacity or quota error does; "outage:all" fails every model. Streaming
+ * replies look at the latest caller line only, so the next turn recovers; one-shot calls (memory,
+ * summaries) look at every message, so a call that had an outage also loses its summary model.
+ */
+function mockOutage(messages: Msg[], model: string, wholeCall: boolean): boolean {
+  const lines = messages.filter((m) => m.role === "user" || wholeCall).map((m) => m.content);
+  const text = wholeCall ? lines.join("\n") : (lines[lines.length - 1] ?? "");
+  for (const m of text.matchAll(/outage:([\w.-]+)/g)) if (m[1] === "all" || m[1] === model) return true;
+  return false;
+}
+
+function failingStream(model: string): StreamResult {
+  let cancelled = false;
+  async function* tokens(): AsyncGenerator<string, void, void> {
+    await new Promise((r) => setTimeout(r, 20));
+    if (!cancelled) throw new Error(`mock outage: ${model} (Capacity temporarily exceeded)`);
+    yield* [];
+  }
+  return {
+    tokens: tokens(),
+    usage: { input: 0, output: 0 },
+    cancel() {
+      cancelled = true;
+    },
+  };
+}
 
 function mockReply(messages: Msg[]): string {
   const system = messages[0]?.content ?? "";
@@ -223,7 +257,9 @@ function mockExtract(messages: Msg[]): string {
 // ---------------------------------------------------------------------------
 // Hedged requests ("The Tail at Scale"): if the primary model has not produced a first
 // token within `hedgeMs`, start the fallback model too and keep whichever speaks first.
-// Typical turns never hedge; the rare multi-second stall costs one cheap 8B request.
+// If the primary fails before its first token (a Workers AI capacity or quota error), the
+// fallback starts at once instead of after the hedge delay. A model that errors never wins.
+// Typical turns never hedge; the rare stall or error costs one cheap 8B request.
 
 export interface Hedged extends StreamResult {
   /** Which model ended up answering (known after the first token). */
@@ -231,6 +267,14 @@ export interface Hedged extends StreamResult {
   /** Per-model usage, for neuron accounting at each model's own rate. */
   usages(): { primary: Usage; fallback: Usage | null };
 }
+
+type Step = { who: "a" | "b" | "t"; r?: IteratorResult<string, void>; err?: unknown; failed?: boolean };
+
+const settle = (who: "a" | "b", p: Promise<IteratorResult<string, void>>): Promise<Step> =>
+  p.then(
+    (r) => ({ who, r }),
+    (err) => ({ who, err, failed: true }),
+  );
 
 export function hedge(primary: () => StreamResult, fallback: () => StreamResult, hedgeMs: number): Hedged {
   const a = primary();
@@ -244,21 +288,26 @@ export function hedge(primary: () => StreamResult, fallback: () => StreamResult,
 
   async function* tokens(): AsyncGenerator<string, void, void> {
     const ia = a.tokens[Symbol.asyncIterator]();
-    const pa = ia.next().then((r) => ({ who: "a" as const, r }));
+    const pa = settle("a", ia.next());
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<{ who: "t" }>((res) => {
+    const late = new Promise<Step>((res) => {
       timer = setTimeout(() => res({ who: "t" }), hedgeMs);
     });
-    type Step = { who: "a" | "b" | "t"; r?: IteratorResult<string, void> };
     let first: Step = await Promise.race<Step>([pa, late]);
-    clearTimeout(timer);
+    if (timer !== undefined) clearTimeout(timer);
     let it: AsyncIterator<string, void, void> = ia;
-    if (first.who === "t") {
+    if (first.who === "t" || first.failed) {
+      const primaryFailed = first.who === "a";
       b = fallback();
       const ib = b.tokens[Symbol.asyncIterator]();
-      const pb = ib.next().then((r) => ({ who: "b" as const, r }));
-      // Whichever produces a token (or finishes) first wins; the other is cancelled.
-      first = await Promise.race([pa, pb]);
+      const pb = settle("b", ib.next());
+      if (primaryFailed) {
+        first = await pb;
+      } else {
+        // Whichever produces a token (or finishes) first wins; an error waits for the other.
+        first = await Promise.race([pa, pb]);
+        if (first.failed) first = await (first.who === "a" ? pb : pa);
+      }
       if (first.who === "b") {
         won = "fallback";
         a.cancel();
@@ -266,6 +315,10 @@ export function hedge(primary: () => StreamResult, fallback: () => StreamResult,
       } else {
         b.cancel();
       }
+    }
+    if (first.failed) {
+      sync();
+      throw first.err ?? new Error("model stream failed");
     }
     try {
       let r = first.r as IteratorResult<string, void>;

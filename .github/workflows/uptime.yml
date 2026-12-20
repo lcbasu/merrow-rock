@@ -1,0 +1,22 @@
+# Uptime and spend check through judging (4-16 Feb 2027). Free: public repo, GitHub-hosted runner.
+# scripts/smoke.mjs places no call and uses no Workers AI. A failed run (line down, or a daily cap
+# nearly used up) makes GitHub email the repo owner. GitHub turns scheduled workflows off after
+# 60 days with no commits, so push any commit before 10 Feb 2027 to keep it running.
+name: Uptime
+on:
+  schedule:
+    - cron: "7,37 * * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Live Worker smoke and spend check
+        run: node scripts/smoke.mjs
