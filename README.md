@@ -53,7 +53,7 @@ flowchart LR
 ### Real-time details
 
 - **Fast first reply.** The greeting comes from TwiML, so the caller hears it with no model delay. After that, tokens stream to Twilio as they arrive. Measured on the live Worker: median **~450 ms** to the first model token, server-side, over 12 turns with Llama 3.3 70B fast.
-- **Tail latency.** If the 70B model hasn't produced a token within 1.5 s, the call starts the 8B model in parallel and keeps whichever answers first (hedged requests). If nothing has arrived after 1.1 s, Wick says a short "Hmm." so there is never dead air.
+- **Tail latency.** If the 70B model hasn't produced a token within 1.5 s, the call starts the 8B model in parallel and keeps whichever answers first (hedged requests). If the 70B model errors before its first token (a Workers AI capacity or quota error), the 8B model starts at once. If nothing has arrived after 1.1 s, Wick says a short "Hmm." so there is never dead air.
 - **Barge-in.** On `interrupt`, the reply in flight is cancelled and Wick's last line in the history is cut to `utteranceUntilInterrupt`, so he never "remembers" words the caller didn't hear. `ignoreBackchannel` means an "mm-hm" doesn't cut him off.
 - **Turn-taking.** Deepgram `nova-3-general`, `interruptSensitivity="medium"`, and replies capped at three short sentences ending in a single question.
 - **Graceful errors.** Noise or empty transcripts get a crackly-line reply without calling the model. Silence gets two gentle nudges and then a warm goodbye. If the model fails, Wick says an in-character line and keeps going. Stage directions, markdown and emoji are filtered out of the stream before they reach TTS.
@@ -111,6 +111,7 @@ npm run sim                           # call Wick from your terminal
 npm run lint        # Biome + tsc
 npm test            # unit: signatures (Twilio's documented example), tokens, TwiML, story pacing, memory merge, hedging, text filters
 npm run test:e2e    # boots wrangler dev (mock model, local D1, real Durable Objects) and plays whole calls, signing webhooks as Twilio does
+npm run smoke       # checks the live Worker: no call, no model, no secret
 ```
 
 The end-to-end suite covers:
@@ -127,9 +128,19 @@ The end-to-end suite covers:
 - the per-caller cap;
 - forged WebSocket tokens;
 - `/twiml` refusing GET, unsigned and forged-signature requests;
-- the simulator's own memory namespace and daily bucket.
+- the simulator's own memory namespace and daily bucket;
+- a Workers AI outage: the 70B model down (the 8B answers at once), then every model down (an in-character line, the call carries on, the caller is still remembered);
+- six callers at once, each in their own Durable Object;
+- a hang-up during the greeting and one in the middle of a reply;
+- the global daily cap, the soft neuron budget (calls move to the 8B) and the hard neuron budget (every door closes), by restarting the same data with `--var`.
+
+The mock model fails on cue: a caller line containing `outage:mock`, `outage:mock-8b` or `outage:all` makes that model throw before its first token, like a Workers AI capacity error (`src/llm.ts`, mock mode only).
 
 CI runs all three on every pull request.
+
+## Staying live
+
+`.github/workflows/uptime.yml` runs `scripts/smoke.mjs` against the live Worker every 30 minutes (free on a public repo). It checks `/health` (D1 answers, signatures on, today's calls and neurons against the caps), the landing page, the sound files, and that `/twiml` and `/ws` refuse GET, unsigned, forged and token-less requests. It places no call and uses no Workers AI. A failed run (the line is down, or a daily cap is used up) makes GitHub email the repo owner. GitHub turns scheduled workflows off after 60 days without commits.
 
 ## Self-host
 

@@ -630,6 +630,9 @@ export class CallSession extends DurableObject<Env> {
 
   /** Once per call: write what Wick learned, move the story on, and record spend. */
   private async finalize(): Promise<void> {
+    // A hang-up can arrive while setup is still reading D1 (an answer-and-drop). Let setup finish
+    // first, or this call would be finalised without its profile and leave no summary.
+    if (this.setupDone) await this.setupDone.catch(() => {});
     const s = await this.state().catch(() => null);
     if (!s || s.finalized) return;
     s.finalized = true;

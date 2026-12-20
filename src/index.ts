@@ -1,7 +1,8 @@
 // Worker entry: /twiml answers Twilio's voice webhook (/sim/twiml the simulator), /ws carries the Conversation Relay
 // WebSocket into the call's Durable Object.
 
-import type { Env } from "./env";
+import { type Env, num } from "./env";
+import { utcDay } from "./memory";
 import { verifyWsToken } from "./twilio";
 import { voiceWebhook } from "./webhook";
 
@@ -18,7 +19,7 @@ export default {
       case "/ws":
         return ws(request, env, url);
       case "/health":
-        return Response.json({ ok: true, model: env.MODEL, mode: env.LLM_MODE ?? "live" });
+        return health(env);
       case "/":
         return home(env);
       default:
@@ -26,6 +27,38 @@ export default {
     }
   },
 } satisfies ExportedHandler<Env>;
+
+/**
+ * Uptime and spend check, polled by .github/workflows/uptime.yml (scripts/smoke.mjs). Proves D1
+ * answers and shows today's use against the caps. Counts only: no caller data, no secrets.
+ */
+async function health(env: Env): Promise<Response> {
+  const base = { model: env.MODEL, mode: env.LLM_MODE ?? "live", signed: Boolean(env.TWILIO_AUTH_TOKEN) };
+  const headers = { "cache-control": "no-store" };
+  const day = utcDay(Date.now());
+  try {
+    const { results } = await env.DB.prepare(
+      "SELECT key, n FROM usage WHERE day = ?1 AND key IN ('calls', 'calls:sim', 'calls:unverified', 'neurons')",
+    )
+      .bind(day)
+      .all<{ key: string; n: number }>();
+    const n = (k: string) => results.find((r) => r.key === k)?.n ?? 0;
+    const today = {
+      day,
+      calls: n("calls"),
+      callCap: num(env.MAX_CALLS_GLOBAL, 25),
+      simCalls: n("calls:sim"),
+      simCap: num(env.MAX_CALLS_SIM, 8),
+      unsignedCalls: n("calls:unverified"),
+      neurons: Math.round(n("neurons") / 10),
+      neuronBudget: num(env.NEURON_BUDGET, 9000),
+    };
+    return Response.json({ ok: true, ...base, db: true, today }, { headers });
+  } catch (err) {
+    console.error(JSON.stringify({ ev: "health", ok: false, error: String(err) }));
+    return Response.json({ ok: false, ...base, db: false }, { status: 503, headers });
+  }
+}
 
 async function ws(request: Request, env: Env, url: URL): Promise<Response> {
   if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {

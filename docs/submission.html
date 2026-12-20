@@ -435,9 +435,9 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
 <div class="wrap">
 
 <header>
-  <div class="kicker">Merrow Rock · version 1 · 18 December 2026</div>
+  <div class="kicker">Merrow Rock · version 2 · 20 December 2026</div>
   <h1>Twilio Voice AI Hackathon, Track 2: <mark>ring Keeper Wick</mark></h1>
-  <p class="lede">The Devpost text, the chosen concept and the Twilio steps left before the 25 January 2027, 5 pm PT deadline. Nothing has been submitted. <b>Updated 19 Dec 2026:</b> signed-only webhooks, the shared island and sound shipped (PRs #4, #5). Live memory needs <code>TWILIO_AUTH_TOKEN</code> set (task 7).</p>
+  <p class="lede">The Devpost text, the chosen concept and the steps left before the 25 January 2027, 5 pm PT deadline. Nothing has been submitted. <b>Updated 20 Dec 2026:</b> the live line is wired and signed (your real calls were remembered); a 31-call automated test matrix, Workers AI failover on errors, and a free uptime and spend check shipped. Left for you: the 5-minute <a href="manual-test.html">real-phone check</a>, the promo code (before 23 Dec), Twilio balance alerts, the film.</p>
   <nav class="toc2">
     <a href="#concepts">Concepts</a>
     <a href="#devpost">Devpost text</a>
@@ -445,6 +445,7 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
     <a href="#build">How it's built</a>
     <a href="#decisions">Decisions</a>
     <a href="#tracker">Twilio checklist</a>
+    <a href="#live">Live through judging</a>
     <a href="#evidence">Evidence</a>
   </nav>
 </header>
@@ -480,9 +481,9 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
     <tr><td class="w-id">Sound</td><td>You hear the storm before Wick picks up, a real ship's bell when you press a key, and the storm again when it hits. Both sounds are synthesised from scratch and played with Conversation Relay's play message, at no extra cost.</td></tr>
     <tr><td class="w-id">Who it's for</td><td>Anyone with a phone. No app, no screen, no sign-up. It suits kids and grown-ups who like a bedtime-story mood, people who want a small kind voice at the end of the day, and anyone curious about what a voice character can be when it really listens.</td></tr>
     <tr><td class="w-id">How it uses Twilio</td><td>A Twilio number's voice webhook calls a Cloudflare Worker. The Worker accepts only signed POSTs (X-Twilio-Signature), enforces daily caps, looks up the caller by a salted hash of their number, and returns &lt;Connect&gt;&lt;ConversationRelay&gt;. The personal greeting goes in welcomeGreeting, so Wick speaks the instant the call connects. Conversation Relay runs Deepgram speech-to-text and ElevenLabs speech synthesis, and talks to a Durable Object over a WebSocket: one object per call. The object streams Llama 3.3 70B tokens from Workers AI back as text tokens. On an interrupt event it cancels the reply and keeps only what the caller actually heard (utteranceUntilInterrupt). Keypad presses (dtmf) play a real bell through a play message before Wick reacts, and a TwiML &lt;Play&gt; ahead of &lt;Connect&gt; opens every call with the storm. When the call ends it sends an end message after a cliffhanger.</td></tr>
-    <tr><td class="w-id">Real-time engineering</td><td>Median ~450 ms to the first model token on the live Worker. If the 70B model hasn't spoken in 1.5 s, an 8B model races it (hedged requests). If nothing has arrived after 1.1 s, Wick says "Hmm." so there is never dead air. Noise gets an instant crackly-line reply with no model call. Silence gets two gentle nudges and then a warm goodbye. Stage directions and emoji are filtered out of the token stream before TTS.</td></tr>
+    <tr><td class="w-id">Real-time engineering</td><td>Median ~450 ms to the first model token on the live Worker. If the 70B model hasn't spoken in 1.5 s, an 8B model races it (hedged requests); if the 70B model errors, the 8B model answers at once. If nothing has arrived after 1.1 s, Wick says "Hmm." so there is never dead air. Noise gets an instant crackly-line reply with no model call. Silence gets two gentle nudges and then a warm goodbye. Stage directions and emoji are filtered out of the token stream before TTS.</td></tr>
     <tr><td class="w-id">Responsible by design</td><td>Phone numbers are never stored, only an HMAC. Memory is read only for a request Twilio signed, so nobody can hear another caller's greeting by faking a number. Memory is capped to a name, a few facts and a one-line summary. Per-caller caps come first; unsigned and simulator calls have their own buckets; a neuron budget keep it inside the Workers AI free allocation and bound Twilio spend. Asked sincerely, Wick says he is a story character voiced by a computer. If a caller sounds in real distress, he steps out of the story and points them to help.</td></tr>
-    <tr><td class="w-id">Tested</td><td>A local Conversation Relay simulator speaks the protocol. 23 end-to-end calls run against wrangler dev with webhooks signed as Twilio signs them: a multi-turn story, memory recall, the shared island (a stranger's puffin reaches the next caller, with no names), the storm intro and bell play message, barge-in, echo, gibberish, silence, "forget me", caps, forged tokens and forged or unsigned webhooks. 82 unit tests include Twilio's documented signature example. CI runs all of it on every pull request.</td></tr>
+    <tr><td class="w-id">Tested</td><td>A local Conversation Relay simulator speaks the protocol. 31 end-to-end calls run against wrangler dev with webhooks signed as Twilio signs them: a multi-turn story, memory recall, the shared island (a stranger's puffin reaches the next caller, with no names), the storm intro and bell play message, barge-in, echo, gibberish, silence, hang-ups mid-reply and mid-greeting, six callers at once, "forget me", a Workers AI outage (70B down, then every model down), every daily cap, forged tokens and forged or unsigned webhooks. 86 unit tests include Twilio's documented signature example. CI runs all of it on every pull request, and a scheduled job checks the live line every 30 minutes.</td></tr>
     <tr><td class="w-id">What's next</td><td>Seasonal story arcs that the whole island unlocks together, island milestones (the hundredth puffin), and more languages with Conversation Relay's language switching.</td></tr>
   </table></div>
 
@@ -597,6 +598,41 @@ flowchart LR
   <p class="small">Click a task for what, why, how and done-when. Size: S under an hour, M a few hours.</p>
 </section>
 
+<section id="live">
+  <h2>Live through judging (4–16 Feb 2027)</h2>
+  <h3>Caps (live values, wrangler.jsonc)</h3>
+  <div class="tbl"><table>
+    <tr><th>Guard</th><th>Value</th><th>What a caller hears when it trips</th></tr>
+    <tr><td>Calls per number per UTC day</td><td>6</td><td><i>"You've rung a lot today…"</i>, no relay session</td></tr>
+    <tr><td>Signed calls per UTC day, all callers</td><td>25</td><td><i>"The line's very busy tonight…"</i></td></tr>
+    <tr><td>Simulator calls per day / neurons</td><td>8 / 1,200</td><td>Same busy line (own bucket, never closes the phone line)</td></tr>
+    <tr><td>Workers AI neurons per day</td><td>8B after 4,000; closed at 6,500 (Porchlight has 3,500 of the free 10,000)</td><td>Busy line</td></tr>
+    <tr><td>Call length</td><td>Wrap-up at 5 min, hard stop at 6 min</td><td><i>"The old battery's nearly flat…"</i></td></tr>
+    <tr><td>Twilio worst case</td><td>25 × 6 min × ~$0.0785 ≈ <b>$11.80/day</b>; Porchlight adds $8.51 → about $20/day for both</td><td>—</td></tr>
+  </table></div>
+  <h3>Alerts and uptime</h3>
+  <div class="dia"><pre class="mermaid">
+flowchart LR
+  GH["GitHub Actions cron :07 and :37&lt;br/&gt;.github/workflows/uptime.yml"]:::new --> SM["scripts/smoke.mjs&lt;br/&gt;no call, no model"]:::new
+  SM --> H["/health&lt;br/&gt;D1, signed, today's use"]:::new
+  SM --> W["/, audio, 403/405/401 checks"]:::built
+  SM -- "down, or a cap nearly used" --> E["Failed run → email to lcbasu"]:::ext
+  T["Twilio balance and usage alerts&lt;br/&gt;task 18"]:::new --> E2["Email to Lokesh"]:::ext
+  classDef built fill:#F3F0E8,stroke:#8A8373,color:#17140C
+  classDef new fill:#D8F0DF,stroke:#1D7446,color:#17140C,stroke-width:2px
+  classDef ext fill:#E3EAF5,stroke:#3D5A80,color:#17140C
+</pre></div>
+  <div class="tbl"><table>
+    <tr><th>Watch</th><th>How</th><th>Fires when</th><th>Cost</th><th>Status</th></tr>
+    <tr><td>Line up, D1, signatures</td><td>Scheduled smoke every 30 min</td><td>Any check fails</td><td>$0 (public repo)</td><td><span class="pill st-done">Done</span></td></tr>
+    <tr><td>Daily calls and neurons</td><td>Same job reads <code>/health</code> <code>today</code></td><td>Calls at cap, or neurons ≥ 90% (warns at 70%)</td><td>$0</td><td><span class="pill st-done">Done</span></td></tr>
+    <tr><td>Twilio balance</td><td>Console › Billing: low-balance email at $10; optional auto-recharge</td><td>Balance under $10</td><td>$0</td><td><span class="pill st-to-do">Task 18</span></td></tr>
+    <tr><td>Twilio daily spend</td><td>Console › Monitor › Usage triggers: Total price, daily, $8</td><td>Both lines together pass $8 in a day</td><td>$0</td><td><span class="pill st-to-do">Task 18</span></td></tr>
+    <tr><td>Scheduled job stays on</td><td>Any commit before 10 Feb 2027</td><td>GitHub disables crons after 60 days without commits</td><td>$0</td><td><span class="pill st-to-do">Task 19</span></td></tr>
+  </table></div>
+  <p class="small">The balance is the single point of failure: an empty Twilio balance stops both entries. $9.12 covers less than one worst-case day for both lines (D-1).</p>
+</section>
+
 <section id="evidence">
   <details class="appendix">
     <summary>Evidence and risks<span class="small">Every claim with its source and confidence.</span></summary>
@@ -609,6 +645,11 @@ flowchart LR
       <li><b>Median first model token ~450 ms (server-side, 12 live turns), 1.1 s worst case</b>: high · <span class="src">wrangler tail ttft logs, calls CA9f79…, CA19f3…</span></li>
       <li><b>~150–210 neurons per 5–7-turn call; free allocation 10,000 a day</b>: high · <span class="src">call_end logs; developers.cloudflare.com/workers-ai/platform/pricing</span></li>
       <li><b>Signature check matches Twilio's documented example</b>: high · <span class="src">test/unit/twilio.test.ts</span></li>
+      <li><b>Live line wired and signed: unsigned POST /twiml is 403, Lokesh's second real call was recorded as a returning caller (calls = 2)</b>: high · <span class="src">curl 20 Dec 2026; Lokesh's report 20 Dec 2026</span></li>
+      <li><b>31/31 e2e calls and 86 unit tests pass</b>: high · <span class="src">npm run test:e2e; npm test, 20 Dec 2026</span></li>
+      <li><b>Before 20 Dec, a 70B error before its first token skipped the 8B fallback (Promise.race rejected)</b>: high · <span class="src">src/llm.ts hedge(), fixed with unit and e2e tests</span></li>
+      <li><b>Scheduled workflows: notifications go to the user who last changed the cron; disabled after 60 days without repo activity</b>: moderate · <span class="src">GitHub Actions docs (from memory, not re-read)</span></li>
+      <li><b>Twilio console paths for balance alerts and usage triggers</b>: moderate · <span class="src">Twilio console layout as known; check the labels when setting them</span></li>
       <li><b>Risk: the ElevenLabs voice ID isn't accepted by Twilio</b> · Twilio's blog uses library voice IDs. If the first real call fails or sounds wrong, change VOICE in wrangler.jsonc and redeploy (2 minutes). The fallback is Google en-GB-Chirp3-HD-Charon.</li>
       <li><b>Risk: a judge flood</b> · the caps described above. A capped call hears a short in-character message and costs about 10 seconds of voice.</li>
       <li><b>Risk: real-phone turn-taking differs from the simulator</b> · task 9 is a real call. Tune interruptSensitivity and SILENCE_MS from it.</li>
@@ -666,7 +707,7 @@ flowchart LR
 <script>
 (function () {
   // Task tracker data. Statuses: To do, In progress, Needs your decision, Blocked, Done, Moved.
-  var UPDATED = "19 December 2026, 14:30 IST";
+  var UPDATED = "20 December 2026, 20:30 IST";
   var STAGES = [
  {
   "k": "twilio",
@@ -688,7 +729,7 @@ flowchart LR
   "s": "twilio",
   "st": "To do",
   "size": "S",
-  "t": "Request the $25 promo code before 23 Dec",
+  "t": "Request the $25 promo code before 23 Dec (3 days left)",
   "what": "Fill in the hackathon's promo-code form.",
   "why": "Requests aren't processed from 23 Dec to 4 Jan, and the form closes 22 Jan. Asking now gets credit before the holiday freeze.",
   "how": "Use the form linked from the Devpost page and your Twilio account SID.",
@@ -710,13 +751,13 @@ flowchart LR
  {
   "id": 3,
   "s": "twilio",
-  "st": "To do",
+  "st": "Done",
   "size": "S",
   "t": "Accept the Predictive and Generative AI/ML Features Addendum",
   "what": "One-time consent that Conversation Relay requires.",
   "why": "Without it, calls into ConversationRelay fail.",
   "how": "Console › Voice › Settings › General. Turn on the AI/ML Features Addendum and save.",
-  "done": "The addendum shows as accepted.",
+  "done": "Done: real calls reached Conversation Relay and wrote memory (20 Dec), which needs the addendum.",
   "ref": "twilio.com/docs/voice/twiml/connect/conversationrelay"
  },
  {
@@ -726,7 +767,7 @@ flowchart LR
   "size": "S",
   "t": "Confirm the caps and top-up (D-1)",
   "what": "25 calls a day, wrap-up at 5 min, hard stop at 6 min.",
-  "why": "Bounds spend to about $12 a day in the worst case; the balance is $9.12.",
+  "why": "Bounds spend to about $12 a day in the worst case ($20 with Porchlight); the balance is $9.12. See #live.",
   "how": "Reply with a choice. Claude changes MAX_CALLS_GLOBAL if needed.",
   "done": "Decision recorded.",
   "ref": "wrangler.jsonc vars"
@@ -746,25 +787,25 @@ flowchart LR
  {
   "id": 6,
   "s": "twilio",
-  "st": "To do",
+  "st": "Done",
   "size": "S",
   "t": "Point the number's Voice webhook at /twiml",
   "what": "A call comes in → Webhook → https://merrow-rock.lokesh-4ec.workers.dev/twiml, HTTP POST.",
   "why": "This is how Twilio asks the Worker for the ConversationRelay TwiML.",
   "how": "Active numbers › +1 831 777 2747 › Voice configuration: change 'A call comes in' from demo.twilio.com to the Worker URL. Leave the Messaging Service alone. Save.",
-  "done": "Saved, with no error banner.",
+  "done": "Done: Lokesh's real calls reached /twiml (20 Dec).",
   "ref": "src/index.ts twiml()"
  },
  {
   "id": 7,
   "s": "wire",
-  "st": "To do",
+  "st": "Done",
   "size": "S",
-  "t": "URGENT: set the Twilio auth token (live memory is off until then)",
+  "t": "Set the Twilio auth token (live memory on)",
   "what": "Store the auth token as a Worker secret.",
   "why": "Since 19 Dec /twiml personalises only signed requests. Without the token every call is treated as a first call: no memory, no island news. With it, unsigned requests get 403.",
   "how": "In ~/Developer/merrow-rock run: npx wrangler secret put TWILIO_AUTH_TOKEN and paste it at the prompt. Lokesh types it, never Claude.",
-  "done": "A curl POST to /twiml without a signature returns 403, and a second real call greets you by name.",
+  "done": "Done: unsigned POST /twiml returns 403 (curl, 20 Dec) and the second real call was recorded as a returning caller.",
   "ref": "src/webhook.ts voiceWebhook"
  },
  {
@@ -782,14 +823,14 @@ flowchart LR
  {
   "id": 9,
   "s": "wire",
-  "st": "To do",
+  "st": "In progress",
   "size": "S",
   "t": "First real call and tuning",
   "what": "Call from a phone. Check the voice, barge-in, silence and memory on a second call.",
   "why": "Real STT and TTS timing differ from the simulator.",
-  "how": "From India, calling a US number costs carrier rates. A VoIP app with US calling works, or Twilio Dev Phone with a second number. Watch npx wrangler tail while calling.",
-  "done": "Two calls; the second greeting uses your name.",
-  "ref": ""
+  "how": "Follow docs/manual-test.html: 3 calls, 5 minutes, with the exact lines to expect.",
+  "done": "Every row in docs/manual-test.html passes.",
+  "ref": "docs/manual-test.html"
  },
  {
   "id": 10,
@@ -838,6 +879,78 @@ flowchart LR
   "how": "GitHub Actions: lint, unit, e2e.",
   "done": "CI green, merged.",
   "ref": "https://github.com/lcbasu/merrow-rock"
+ },
+ {
+  "id": 14,
+  "s": "wire",
+  "st": "Done",
+  "size": "M",
+  "t": "Automated test matrix: 31 e2e calls",
+  "what": "Added: Workers AI 70B down → 8B, every model down, six concurrent callers, hang-up during the greeting, global cap, soft and hard neuron budgets, /health.",
+  "why": "Judges ring at random times; every failure mode is proven without a phone.",
+  "how": "npm run test:e2e (wrangler dev, mock model with fault injection, restarts with --var for caps).",
+  "done": "31/31 pass locally and in CI.",
+  "ref": "test/e2e/run.mjs"
+ },
+ {
+  "id": 15,
+  "s": "wire",
+  "st": "Done",
+  "size": "S",
+  "t": "Fix: fail over to the 8B model when the 70B errors",
+  "what": "hedge() only raced on slowness; an error before the first token went straight to the 'lost my thread' line.",
+  "why": "Workers AI capacity errors happen; the 8B can still answer.",
+  "how": "src/llm.ts hedge(); 4 new unit tests, 2 e2e tests.",
+  "done": "e2e: 8B answers in under 100 ms when the 70B fails.",
+  "ref": "src/llm.ts"
+ },
+ {
+  "id": 16,
+  "s": "wire",
+  "st": "Done",
+  "size": "S",
+  "t": "Uptime and spend check every 30 minutes (free)",
+  "what": "GitHub Actions cron runs scripts/smoke.mjs against the live Worker: /health (D1, signed, today's use), pages, audio, 403/405/401.",
+  "why": "Stay live through judging, 4–16 Feb; know before judges do.",
+  "how": "npm run smoke locally; .github/workflows/uptime.yml.",
+  "done": "First scheduled run green after deploy.",
+  "ref": ".github/workflows/uptime.yml"
+ },
+ {
+  "id": 17,
+  "s": "wire",
+  "st": "To do",
+  "size": "S",
+  "t": "Run the 5-minute real-phone check",
+  "what": "3 calls: reset, first call, call back.",
+  "why": "Twilio, Deepgram, ElevenLabs, keypad and timing can only be proven on a real line.",
+  "how": "docs/manual-test.html",
+  "done": "Every row passes.",
+  "ref": "docs/manual-test.html"
+ },
+ {
+  "id": 18,
+  "s": "twilio",
+  "st": "To do",
+  "size": "S",
+  "t": "Twilio balance alert and daily usage trigger",
+  "what": "Low-balance email at $10; usage trigger on Total price, daily, at $8.",
+  "why": "An empty balance stops both entries during judging.",
+  "how": "Twilio console › Billing, and › Monitor › Usage triggers. Lokesh sets them (account settings).",
+  "done": "Both alerts saved.",
+  "ref": "#live"
+ },
+ {
+  "id": 19,
+  "s": "ship",
+  "st": "To do",
+  "size": "S",
+  "t": "Commit anything before 10 Feb 2027",
+  "what": "Any commit to main (for example the final film link in the README).",
+  "why": "GitHub turns scheduled workflows off after 60 days without repo activity; the last commit is 20 Dec.",
+  "how": "Push a small README change.",
+  "done": "Uptime runs still listed in Actions on 16 Feb.",
+  "ref": ".github/workflows/uptime.yml"
  }
 ];
   var stageLabel = {}; STAGES.forEach(function (s) { stageLabel[s.k] = s.label; });

@@ -18,9 +18,9 @@ let server = null;
 const run = Math.floor(Math.random() * 9000 + 1000);
 const num = (n) => `+1555${run}${String(n).padStart(3, "0")}`;
 
-async function boot() {
+async function boot(extra = [], { fresh = true } = {}) {
   const persist = path.join(root, ".wrangler", "e2e");
-  rmSync(persist, { recursive: true, force: true });
+  if (fresh) rmSync(persist, { recursive: true, force: true });
   const wr = path.join(root, "node_modules", ".bin", "wrangler");
   const env = { ...process.env, WRANGLER_HIDE_BANNER: "true", WRANGLER_SEND_METRICS: "false", CI: "1" };
   execFileSync(wr, ["d1", "migrations", "apply", "DB", "--local", "--env", "test", "--persist-to", persist], {
@@ -30,7 +30,17 @@ async function boot() {
   });
   server = spawn(
     wr,
-    ["dev", "--env", "test", "--port", String(port), "--persist-to", persist, "--show-interactive-dev-session=false"],
+    [
+      "dev",
+      "--env",
+      "test",
+      "--port",
+      String(port),
+      "--persist-to",
+      persist,
+      "--show-interactive-dev-session=false",
+      ...extra,
+    ],
     {
       cwd: root,
       env,
@@ -70,6 +80,20 @@ async function test(name, fn) {
     results.push({ name, ok: false, ms: performance.now() - t0, err });
     console.log(`  FAIL ${name}\n       ${err.stack ?? err}`);
   }
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const titleCase = (w) => w[0].toUpperCase() + w.slice(1);
+const health = async () => (await fetch(`${base}/health`)).json();
+
+/** Same local data, restarted with different vars (`--var KEY:VALUE`). */
+async function restart(vars) {
+  server.kill("SIGTERM");
+  await new Promise((r) => server.once("exit", r));
+  await boot(
+    Object.entries(vars).flatMap(([k, v]) => ["--var", `${k}:${v}`]),
+    { fresh: false },
+  );
 }
 
 const ttfts = [];
@@ -408,6 +432,129 @@ async function main() {
     assert.equal(fifth.rejected, true);
     assert.match(fifth.say, /rung a lot today/);
   });
+
+  // ------------------------------------------------------------ Workers AI failures
+  // The mock model fails on cue: "outage:mock" is the 70B stand-in, "outage:mock-8b" the 8B
+  // fallback, "outage:all" every model (src/llm.ts mockOutage; mock mode only).
+
+  await test("Workers AI: the 70B model errors, so the 8B model answers at once (no hedge wait)", async () => {
+    const call = await dial(base, { authToken: TOKEN, from: num(40) });
+    const r = track(await call.ask("outage:mock tell me about the lamp"));
+    assert.match(r.text, /Old Bess burns bright/);
+    assert.doesNotMatch(r.text, /lost my thread|^Hmm/);
+    assert.ok(r.ttftMs < 1000, `failover should not wait for the 1.5 s hedge or the 1.1 s filler: ${r.ttftMs} ms`);
+    const r2 = await call.ask("outage:mock-8b and what about the puffin");
+    assert.match(r2.text, /Old Bess burns bright/, "only the 8B is down: the 70B answers as usual");
+    call.hangup();
+    return `${r.ttftMs.toFixed(0)} ms to the 8B's first token`;
+  });
+
+  await test("Workers AI fully down: an in-character line, the call carries on, the caller is still remembered", async () => {
+    let call = await dial(base, { authToken: TOKEN, from: num(41) });
+    const a = await call.ask("my name is kai outage:all");
+    assert.match(a.text, /lost my thread/);
+    assert.ok(a.ttftMs < 1500, `no long dead air: ${a.ttftMs} ms`);
+    const b = await call.ask("are you still there wick");
+    assert.match(b.text, /Old Bess burns bright/, "the next turn uses the model again");
+    call.hangup();
+    await call.waitClosed();
+    await sleep(500);
+    // The end-of-call memory model also failed ("outage:all" is in this call's transcript),
+    // but the name said outright was saved mid-call without it.
+    call = await dial(base, { authToken: TOKEN, from: num(41) });
+    assert.match(call.greeting, /^Kai! You rang back!/);
+    call.hangup();
+  });
+
+  // ------------------------------------------------------------ concurrency and hang-ups
+
+  await test("six callers at once: one Durable Object each, no crossed lines, all remembered", async () => {
+    const names = ["ada", "ben", "cleo", "dara", "eli", "finn"];
+    const calls = await Promise.all(names.map((_, i) => dial(base, { authToken: TOKEN, from: num(50 + i) })));
+    const replies = await Promise.all(calls.map((c, i) => c.ask(`hello wick my name is ${names[i]}`)));
+    replies.forEach((r, i) => {
+      assert.match(r.text, new RegExp(`\\b${titleCase(names[i])}\\b`));
+      for (const other of names.filter((_, j) => j !== i)) {
+        assert.doesNotMatch(r.text, new RegExp(`\\b${titleCase(other)}\\b`), `${names[i]} heard ${other}`);
+      }
+    });
+    for (const c of calls) c.hangup();
+    await Promise.all(calls.map((c) => c.waitClosed()));
+    await sleep(600);
+    const again = await Promise.all(names.map((_, i) => dial(base, { authToken: TOKEN, from: num(50 + i) })));
+    again.forEach((c, i) => {
+      assert.match(c.greeting, new RegExp(`^${titleCase(names[i])}! You rang back!`));
+      c.hangup();
+    });
+    return `${names.length} parallel calls`;
+  });
+
+  await test("hang-up during the greeting, before a word: no error, no story skipped, the line still works", async () => {
+    const c = await dial(base, { authToken: TOKEN, from: num(60) });
+    c.hangup();
+    await c.waitClosed();
+    await sleep(500);
+    assert.equal((await health()).ok, true);
+    const again = await dial(base, { authToken: TOKEN, from: num(60) });
+    assert.ok(!again.rejected);
+    // Counted as a call (so "you again"), but the story did not move on: chapter 1 reopens.
+    assert.match(again.greeting, /^It's you again/);
+    assert.doesNotMatch(again.greeting, /fog/);
+    const r = await again.ask("hi wick");
+    assert.ok(r.text.length > 10);
+    again.hangup();
+  });
+
+  await test("/health proves D1 answers and shows today's use against the caps", async () => {
+    const h = await health();
+    assert.equal(h.ok, true);
+    assert.equal(h.db, true);
+    assert.equal(h.signed, true);
+    assert.ok(h.today.calls > 30, JSON.stringify(h.today));
+    assert.equal(h.today.callCap, 60);
+    assert.ok(h.today.neurons > 0);
+    return `calls ${h.today.calls}/${h.today.callCap}, neurons ${h.today.neurons}/${h.today.neuronBudget}`;
+  });
+
+  // ------------------------------------------------------------ shared caps (restarts)
+  if (!process.env.E2E_BASE) {
+    const used = (await health()).today.calls;
+    await restart({ MAX_CALLS_GLOBAL: used + 2, MAX_CALLS_SIM: 50, NEURON_SOFT_BUDGET: 1 });
+
+    await test("global daily cap: new callers get a short in-character <Say> once the day's calls are used", async () => {
+      for (const n of [70, 71]) {
+        const c = await dial(base, { authToken: TOKEN, from: num(n) });
+        assert.ok(!c.rejected, `caller ${n} should get through`);
+        c.hangup();
+      }
+      const late = await dial(base, { authToken: TOKEN, from: num(72) });
+      assert.equal(late.rejected, true);
+      assert.match(late.say, /line's very busy/);
+      assert.doesNotMatch(late.twiml, /ConversationRelay/, "no relay session, no model call");
+    });
+
+    await test("past the soft neuron budget, calls run on the 8B model", async () => {
+      // The global cap is used up, so this rides the simulator door (its own bucket).
+      const call = await dial(base, { simId: `e2e${run}simulatorsoft` });
+      assert.ok(!call.rejected);
+      // Only the 8B is down. If the call were still on the 70B this would answer normally.
+      const r = await call.ask("outage:mock-8b hello wick");
+      assert.match(r.text, /lost my thread/);
+      call.hangup();
+    });
+
+    await restart({ NEURON_BUDGET: 1 });
+
+    await test("neuron budget spent: every door closes before any model call", async () => {
+      const h = await health();
+      assert.ok(h.today.neurons >= 1, JSON.stringify(h.today));
+      const phone = await dial(base, { authToken: TOKEN, from: num(73) });
+      assert.equal(phone.rejected, true);
+      assert.match(phone.say, /line's very busy/);
+      const sim = await dial(base, { simId: `e2e${run}simulatorshut` });
+      assert.equal(sim.rejected, true);
+    });
+  }
 
   const failed = results.filter((r) => !r.ok);
   const s = [...ttfts].sort((a, b) => a - b);
