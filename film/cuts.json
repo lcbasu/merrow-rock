@@ -1,0 +1,167 @@
+{
+ "out": "merrow-rock-film",
+ "thumb": 9,
+ "names": {
+  "agent": "Wick",
+  "caller": "Lokesh"
+ },
+ "agentWords": [
+  "wick",
+  "keeper",
+  "lighthouse",
+  "puffin",
+  "merrow",
+  "bess",
+  "storm"
+ ],
+ "score": {
+  "key": "D",
+  "mood": "sea",
+  "bar": 4.5
+ },
+ "calls": {
+  "first": {
+   "contains": "old telephone hasn't rung",
+   "which": "last"
+  },
+  "back": {
+   "contains": "you rang back",
+   "which": "last"
+  }
+ },
+ "beats": [
+  {
+   "kind": "call",
+   "call": "first",
+   "from": "@start",
+   "to": "they'll hear it",
+   "tail": 0.6,
+   "label": "Call 1 · +1 831 777 2747, from a phone in India",
+   "caption": "A real phone call. Someone else is on the island right now.",
+   "chip": "TwiML <code>&lt;Play&gt;</code> storm, then ConversationRelay <code>welcomeGreeting</code>: no model wait",
+   "events": [
+    {
+     "type": "storm",
+     "at": 0.2
+    }
+   ]
+  },
+  {
+   "kind": "scene",
+   "id": "title",
+   "len": 3.6
+  },
+  {
+   "kind": "call",
+   "call": "first",
+   "from": {
+    "phrase": "hi wick i'm lokesh",
+    "spk": "caller"
+   },
+   "to": {
+    "phrase": "hackathon",
+    "spk": "caller"
+   },
+   "tail": 0.5,
+   "label": "Call 1",
+   "caption": "He learns your name. You name the puffin.",
+   "chip": "Deepgram <code>nova-3</code> → Llama 3.3 70B on Workers AI, streamed as <code>text</code> tokens → ElevenLabs",
+   "until": "agent"
+  },
+  {
+   "kind": "call",
+   "call": "first",
+   "from": {
+    "phrase": "wait wait is the storm close",
+    "spk": "caller"
+   },
+   "lead": 3.0,
+   "to": {
+    "phrase": "wait wait is the storm close",
+    "spk": "caller"
+   },
+   "tail": 0.5,
+   "label": "Call 1 · barge-in",
+   "caption": "Talk over him: he stops at once, and remembers only what you heard.",
+   "chip": "<code>interrupt</code> → his line is cut to <code>utteranceUntilInterrupt</code>",
+   "until": "agent"
+  },
+  {
+   "kind": "call",
+   "call": "first",
+   "from": {
+    "phrase": "did you hear that",
+    "spk": "agent"
+   },
+   "lead": 3.4,
+   "to": {
+    "phrase": "i heard it who was that",
+    "spk": "caller"
+   },
+   "tail": 0.5,
+   "label": "Call 1 · the live island",
+   "caption": "Another caller just rang the island's bell. You hear it, live.",
+   "chip": "Island Durable Object → <code>farBell()</code> on every open call → ConversationRelay <code>play</code>",
+   "events": [
+    {
+     "type": "farbell",
+     "at": {
+      "phrase": "did you hear that",
+      "spk": "agent"
+     },
+     "offset": -3.0
+    }
+   ],
+   "until": "agent"
+  },
+  {
+   "kind": "scene",
+   "id": "live",
+   "len": 8
+  },
+  {
+   "kind": "call",
+   "call": "first",
+   "from": {
+    "phrase": "are you still there",
+    "spk": "agent"
+   },
+   "lead": 1.2,
+   "to": "@end",
+   "tail": 0,
+   "label": "Call 1 · goodbye",
+   "caption": "Silence gets a gentle nudge. Every call ends on a cliffhanger.",
+   "chip": "Durable Object alarm → fixed line; ConversationRelay <code>end</code> hangs up"
+  },
+  {
+   "kind": "scene",
+   "id": "arch",
+   "len": 10
+  },
+  {
+   "kind": "call",
+   "call": "back",
+   "from": "@start",
+   "to": {
+    "phrase": "hi wick it's me",
+    "spk": "caller"
+   },
+   "tail": 0.5,
+   "label": "Call 2 · the call back",
+   "caption": "Ring back: he knows you, your puffin, your news. And strangers changed his island.",
+   "chip": "D1 memory keyed by HMAC(number) + anonymous island events, in the greeting",
+   "until": "agent"
+  },
+  {
+   "kind": "scene",
+   "id": "stats",
+   "len": 6.5
+  },
+  {
+   "kind": "scene",
+   "id": "end",
+   "len": 6
+  }
+ ],
+ "vocab": "Merrow Rock, Keeper Wick, Old Bess, puffin, Biscuit, Lokesh, hackathon, Odette"
+}
