@@ -4,6 +4,7 @@
 import { type Env, num } from "./env";
 import { recordingCallback } from "./film";
 import { utcDay } from "./memory";
+import { othersOnLine } from "./switchboard";
 import { verifyWsToken } from "./twilio";
 import { voiceWebhook } from "./webhook";
 
@@ -57,7 +58,8 @@ async function health(env: Env): Promise<Response> {
       neurons: Math.round(n("neurons") / 10),
       neuronBudget: num(env.NEURON_BUDGET, 9000),
     };
-    return Response.json({ ok: true, ...base, db: true, today }, { headers });
+    const onLine = await othersOnLine(env, 1000);
+    return Response.json({ ok: true, ...base, db: true, today, onLine }, { headers });
   } catch (err) {
     console.error(JSON.stringify({ ev: "health", ok: false, error: String(err) }));
     return Response.json({ ok: false, ...base, db: false }, { status: 503, headers });
