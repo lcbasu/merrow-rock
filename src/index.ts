@@ -2,14 +2,16 @@
 // WebSocket into the call's Durable Object.
 
 import { type Env, num } from "./env";
+import { recordingCallback } from "./film";
 import { utcDay } from "./memory";
 import { verifyWsToken } from "./twilio";
 import { voiceWebhook } from "./webhook";
 
 export { CallSession } from "./call";
+export { Island } from "./live";
 
 export default {
-  async fetch(request: Request, env: Env): Promise<Response> {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     switch (url.pathname) {
       case "/twiml":
@@ -18,6 +20,8 @@ export default {
         return voiceWebhook(request, env, url, "sim");
       case "/ws":
         return ws(request, env, url);
+      case "/twilio/recording":
+        return recordingCallback(request, env, ctx);
       case "/health":
         return health(env);
       case "/":
@@ -73,6 +77,7 @@ async function ws(request: Request, env: Env, url: URL): Promise<Response> {
   headers.set("x-caller-key", claims.k ?? "");
   headers.set("x-bucket", claims.b ?? "phone");
   headers.set("x-news", encodeURIComponent(claims.n ?? ""));
+  headers.set("x-others", String(Number.isInteger(claims.o) ? claims.o : 0));
   headers.set("x-origin", url.origin.replace(/^ws/, "http"));
   return stub.fetch(new Request(request.url, { headers }));
 }

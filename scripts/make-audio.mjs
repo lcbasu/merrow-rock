@@ -102,11 +102,42 @@ function storm() {
   return s;
 }
 
+/**
+ * Far bell: another caller's bell heard from across the water (the live island). One strike,
+ * lower and softer than the near bell; distance comes from the low-pass and echoes below.
+ */
+function farbell() {
+  const len = Math.round(RATE * 3);
+  const s = new Float64Array(len);
+  const f0 = 440;
+  const partials = [
+    [0.5, 0.4, 1.8],
+    [1, 1, 1.4],
+    [1.19, 0.45, 1.0],
+    [1.51, 0.3, 0.8],
+    [2.0, 0.2, 0.6],
+  ];
+  for (let i = 0; i < len; i++) {
+    const t = i / RATE;
+    let v = 0;
+    for (const [r, a, d] of partials) v += a * Math.sin(2 * Math.PI * f0 * r * t) * Math.exp(-t / d);
+    s[i] = v * Math.min(1, t / 0.01);
+  }
+  return s;
+}
+
 // Gains keep the cues a little under Wick's voice (TTS sits around -20 dB mean).
-for (const [name, fn, fade, gainDb] of [
-  ["bell", bell, 0.3, -5],
-  ["storm", storm, 0.5, -7],
+// `node scripts/make-audio.mjs farbell` rebuilds only the named cues.
+const only = process.argv.slice(2);
+for (const [name, fn, fade, gainDb, extra] of [
+  ["bell", bell, 0.3, -5, ""],
+  ["storm", storm, 0.5, -7, ""],
+  ["farbell", farbell, 0.8, -11, "lowpass=f=1600,aecho=0.8:0.6:280|640:0.35|0.2,"],
 ]) {
+  if (only.length && !only.includes(name)) {
+    fn(); // keep the noise sequence identical for the cues after it
+    continue;
+  }
   const src = path.join(tmp, `${name}.wav`);
   const samples = fn();
   writeFileSync(src, wav(Array.from(samples)));
@@ -118,7 +149,7 @@ for (const [name, fn, fade, gainDb] of [
     "-i",
     src,
     "-af",
-    `volume=${gainDb}dB,afade=t=in:d=0.08,afade=t=out:st=${(dur - fade).toFixed(2)}:d=${fade}`,
+    `${extra}volume=${gainDb}dB,afade=t=in:d=0.08,afade=t=out:st=${(dur - fade).toFixed(2)}:d=${fade}`,
     "-ac",
     "1",
     "-ar",

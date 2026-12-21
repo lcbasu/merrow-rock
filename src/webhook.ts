@@ -11,7 +11,8 @@ import { type Env, num } from "./env";
 import { eventsSince, islandNews, safeNews } from "./island";
 import { admit, type Bucket, loadCaller } from "./memory";
 import { type CallerMemory, greeting, isReturning, LINES, NEW_CALLER } from "./story";
-import { callerKey, relayTwiml, sayTwiml, signWsToken, simKey, validTwilioRequest } from "./twilio";
+import { othersOnLine } from "./switchboard";
+import { callerKey, isFilmNumber, relayTwiml, sayTwiml, signWsToken, simKey, validTwilioRequest } from "./twilio";
 
 const HINTS = "Wick, Merrow Rock, Old Bess, puffin, Odette, lighthouse, keeper";
 const SIM_ID = /^[A-Za-z0-9_-]{16,64}$/;
@@ -97,23 +98,30 @@ export async function voiceWebhook(request: Request, env: Env, url: URL, door: "
         return "";
       });
   }
+  // The live island: who else is on the line right now (a count, never who).
+  const others = await othersOnLine(env);
   const token = await signWsToken(env.WS_SECRET, {
     c: callSid,
     k: memoryKey,
     e: Math.floor(now / 1000) + 120,
     b: bucket,
     ...(news ? { n: news } : {}),
+    ...(others ? { o: others } : {}),
   });
+  // Film recording: only a signed call from one of the author's own numbers.
+  const film = bucket === "phone" && isFilmNumber(env.FILM_NUMBERS, params.From);
+  if (film) console.log(JSON.stringify({ ev: "film_record", call: callSid }));
   const scheme = url.protocol === "http:" ? "ws" : "wss";
   return xml(
     relayTwiml({
       wsUrl: `${scheme}://${url.host}/ws?t=${token}`,
-      greeting: greeting(memory, news),
+      greeting: greeting(memory, news, others),
       ttsProvider: env.TTS_PROVIDER,
       voice: env.VOICE,
       language: env.LANGUAGE,
       hints: HINTS,
       introUrl: env.INTRO_SOUND === "off" ? undefined : `${url.origin}/audio/storm.mp3`,
+      recordingCallback: film ? `${url.origin}/twilio/recording` : undefined,
     }),
   );
 }

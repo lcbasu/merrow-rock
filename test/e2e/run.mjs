@@ -287,6 +287,91 @@ async function main() {
     call.hangup();
   });
 
+  await test("live island: a bell on one call rings faintly on another, and Wick reacts", async () => {
+    const ana = await dial(base, { authToken: TOKEN, from: num(40) });
+    let ben = null;
+    try {
+      await sleep(300); // Ana's call joins the switchboard at setup
+      ben = await dial(base, { authToken: TOKEN, from: num(41) });
+      assert.match(ben.greeting, /someone else is on the line to the island right now/);
+      assert.match(ben.greeting, /Press a key to ring the signal bell/);
+      await sleep(300);
+      // Ben talks over the greeting, so Wick is listening when the bell comes.
+      ben.send({ type: "interrupt", utteranceUntilInterrupt: "Hello? Hello!", durationUntilInterruptMs: 800 });
+      await sleep(200);
+      ana.press("5");
+      const near = await ana.next((m) => m.type === "play");
+      assert.match(near.source, /\/audio\/bell\.mp3$/);
+      const far = await ben.next((m) => m.type === "play" || m.type === "text", 10000);
+      assert.equal(far?.type, "play", "Ben hears the far bell before Wick speaks");
+      assert.match(far.source, /\/audio\/farbell\.mp3$/);
+      const line = await ben.next((m) => m.type === "text" && m.last, 10000);
+      assert.match(line.token, /far shore|across the water/);
+      // Ana's own call is not rung back by her bell.
+      await sleep(500);
+      assert.ok(!ana.inbox.some((m) => m.type === "play" && /farbell/.test(m.source)));
+      assert.equal((await fetch(`${base}/audio/farbell.mp3`)).status, 200);
+    } finally {
+      ana.hangup();
+      ben?.hangup();
+    }
+    await sleep(800);
+    const cara = await dial(base, { authToken: TOKEN, from: num(42) });
+    assert.doesNotMatch(cara.greeting, /switchboard/, "callers who hung up leave the switchboard");
+    cara.hangup();
+  });
+
+  await test("live island: a far bell during Wick's line waits for him to finish", async () => {
+    const dev = await dial(base, { authToken: TOKEN, from: num(44) });
+    let eve = null;
+    try {
+      await sleep(300);
+      eve = await dial(base, { authToken: TOKEN, from: num(45) });
+      await sleep(200);
+      eve.say("Hi Wick, I'm Eve.");
+      await eve.next((m) => m.type === "text" && !m.last); // Wick has started replying
+      dev.press("2");
+      const far = await eve.next((m) => m.type === "play", 10000);
+      assert.match(far.source, /farbell/);
+      // Wick finishes his reply first, then reacts to the bell with a line of its own.
+      const after = await eve.next(
+        (m) => m.type === "text" && m.last && /far shore|across the water/.test(m.token),
+        30000,
+      );
+      assert.ok(after, "Wick mentions the far bell once he is free");
+    } finally {
+      dev.hangup();
+      eve?.hangup();
+    }
+  });
+
+  await test("film recording: only the film number's signed call is recorded", async () => {
+    const film = await dial(base, { authToken: TOKEN, from: "+15550001234" });
+    assert.match(film.twiml, /<Start><Recording name="film" channels="dual" track="both"/);
+    assert.match(film.twiml, /recordingStatusCallback="http:\/\/localhost:\d+\/twilio\/recording"/);
+    film.hangup();
+    const other = await dial(base, { authToken: TOKEN, from: num(43) });
+    assert.doesNotMatch(other.twiml, /<Recording/);
+    other.hangup();
+    const url = `${base}/twilio/recording`;
+    const p = {
+      AccountSid: `AC${"1".repeat(32)}`,
+      CallSid: `CA${"2".repeat(32)}`,
+      RecordingSid: `RE${"3".repeat(32)}`,
+      RecordingStatus: "completed",
+      RecordingDuration: "42",
+      RecordingChannels: "2",
+    };
+    assert.equal((await fetch(url)).status, 405);
+    assert.equal((await fetch(url, { method: "POST", body: form(p) })).status, 403, "unsigned");
+    const signed = await fetch(url, {
+      method: "POST",
+      body: form(p),
+      headers: { "X-Twilio-Signature": twilioSignature(TOKEN, url, p) },
+    });
+    assert.equal(signed.status, 204);
+  });
+
   await test("silence: two nudges, then a warm goodbye and hang-up", async () => {
     const call = await dial(base, { authToken: TOKEN, from: num(5) });
     const n1 = await call.reply(30000);

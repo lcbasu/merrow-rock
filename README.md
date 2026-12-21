@@ -6,6 +6,8 @@ Wick remembers you. Name the puffin on your first call and it says hello the nex
 
 The island is shared. What other callers do changes Merrow Rock for you, anonymously: ring back and Wick tells you that since you last rang, someone kept Old Bess burning through the storm, a new puffin chick got its name, and the signal bell rang nine times from the far shore. You hear the storm before he picks up, and a real bell when you press a key.
 
+And it's shared live. If someone else is on the line when you ring, Wick tells you, and tells you to press a key. Press one and your bell rings on Merrow Rock, and every other caller hears it a moment later, faintly, from the far shore. Then Wick says "Did you hear that? Someone else is ringing the island tonight." Strangers on two phones, hearing each other through a story.
+
 Built for the Twilio Voice AI Hackathon, Track 2 (Voice-First NPC).
 
 ## Call it
@@ -20,7 +22,7 @@ Try this:
 1. Say hello and tell Wick your name.
 2. Name the puffin. Mention something about your day.
 3. Talk over Wick mid-sentence: he stops at once and only remembers what you actually heard.
-4. Press a key on your phone to ring the island's signal bell.
+4. Press a key on your phone to ring the island's signal bell. If anyone else is on the line, they hear it too (try it with a friend: call at the same time and take turns pressing keys).
 5. Stay quiet: Wick checks you're still there, then says a warm goodbye.
 6. Hang up, call again and listen to the greeting.
 
@@ -48,6 +50,7 @@ flowchart LR
 | Story | Character, six chapters plus a calm-seas epilogue, one story beat per turn, and in-character fixed lines. | `src/story.ts` |
 | Memory | Name, things you shared, things you named, last-call summary and story chapter, written at the end of each call. | `src/memory.ts`, `migrations/` |
 | Shared island | Each finished call leaves anonymous world events (a fixed set of kinds plus a count: lamp kept burning, puffin named, bell rung, chapter finished). A returning caller hears what happened since their last call, in the greeting. Code decides the events, never the model and never caller text, so no name or anything said can reach another caller. | `src/island.ts`, `migrations/0002_island.sql` |
+| Live island | One `Island` Durable Object keeps the CallSids of the calls open right now. The greeting says when someone else is on the line. A keypad press rings the bell on your call and, through the `Island`, calls `farBell()` on every other open call's Durable Object (RPC). That call plays a softer, echoing bell with a `play` message, and Wick reacts with a fixed line as soon as he isn't talking. Only a ring count crosses between calls. Each call hears at most 3 far bells, 15 s apart. | `src/live.ts`, `src/switchboard.ts`, `src/call.ts` `farBell` |
 | Sound | A storm plays before Wick picks up (TwiML `<Play>` ahead of `<Connect>`). A ship's bell plays on keypad presses and the storm returns on the beats where it hits, through Conversation Relay `play` messages. Both clips are synthesised from scratch by `scripts/make-audio.mjs` and served as static assets: no paid service. | `public/audio/`, `src/call.ts` |
 
 ### Real-time details
@@ -84,6 +87,8 @@ The per-caller cap is checked first, so a caller over their own limit never uses
 - The simulator's sim id lives in a separate HMAC namespace, so it can never reach a phone caller's memory.
 
 ### Privacy
+
+Film recording: calls from the author's own numbers (the `FILM_NUMBERS` secret) are recorded by Twilio (`<Start><Recording channels="dual">`), so the demo film uses the real call audio. Twilio posts a signed callback to `/twilio/recording`; the Worker downloads the WAV and keeps it in the `FILM` KV namespace for 30 days (`scripts/film-pull.mjs` downloads them). No other caller is ever recorded: the TwiML only asks for a recording for those numbers.
 
 The phone number is never stored. Callers are keyed by `HMAC-SHA256(HASH_SALT, number)`. Memory holds only a first name, up to 8 short facts, up to 6 keepsakes and one summary sentence. Saying "forget me" deletes the record.
 
@@ -124,6 +129,8 @@ The end-to-end suite covers:
 - silence;
 - "forget me";
 - the shared island (a stranger's puffin and bell reach the next caller, with no names);
+- the live island (a bell on one open call plays on another, Wick reacts once he is free, and a hung-up call leaves the switchboard);
+- film recording TwiML only for the film number, and `/twilio/recording` refusing GET and unsigned posts;
 - the storm intro and the bell `play` message;
 - the per-caller cap;
 - forged WebSocket tokens;

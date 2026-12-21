@@ -85,8 +85,8 @@ await check("landing page shows the number", async () => {
   expect((await r.text()).includes(PHONE), `no ${PHONE} on the page`);
 });
 
-await check("storm and bell sounds are served", async () => {
-  for (const f of ["storm", "bell"]) {
+await check("storm, bell and far-bell sounds are served", async () => {
+  for (const f of ["storm", "bell", "farbell"]) {
     const r = await get(`/audio/${f}.mp3`);
     expect(r.status === 200, `${f} ${r.status}`);
     expect(/audio\/mpeg/.test(r.headers.get("content-type") ?? ""), `${f} type ${r.headers.get("content-type")}`);
@@ -111,6 +111,16 @@ await check("/twiml refuses a forged signature (403)", async () => {
     headers: { "X-Twilio-Signature": "bm90LWEtcmVhbC1zaWduYXR1cmU=" },
   });
   expect(r.status === 403, `status ${r.status}`);
+});
+
+await check("/twilio/recording refuses GET (405) and an unsigned POST (403)", async () => {
+  const g = await get("/twilio/recording");
+  expect(g.status === 405, `GET status ${g.status}`);
+  const p = await get("/twilio/recording", {
+    method: "POST",
+    body: new URLSearchParams({ RecordingStatus: "completed" }),
+  });
+  expect(p.status === 403, `POST status ${p.status}`);
 });
 
 await check("/ws refuses a forged token (401)", async () => {

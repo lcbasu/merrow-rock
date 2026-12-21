@@ -1,9 +1,14 @@
 import type { CallSession } from "./call";
+import type { Island } from "./live";
 
 export interface Env {
   AI?: Ai;
   DB: D1Database;
   CALLS: DurableObjectNamespace<CallSession>;
+  /** Who is on the line right now: one object, so a bell on one call reaches the others. */
+  ISLAND: DurableObjectNamespace<Island>;
+  /** Film recordings (only for FILM_NUMBERS), kept 30 days, pulled by scripts/film-pull.mjs. */
+  FILM?: KVNamespace;
 
   /** "mock" swaps Workers AI for a deterministic local model (tests, CI). */
   LLM_MODE?: string;
@@ -50,6 +55,11 @@ export interface Env {
 
   // Secrets (wrangler secret put / .dev.vars)
   TWILIO_AUTH_TOKEN?: string;
+  /**
+   * Comma-separated E.164 numbers whose calls are recorded (dual channel) for the demo film:
+   * the author's own phones only. Unset means nothing is ever recorded.
+   */
+  FILM_NUMBERS?: string;
   HASH_SALT?: string;
   WS_SECRET?: string;
 }
