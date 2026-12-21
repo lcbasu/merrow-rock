@@ -76,3 +76,15 @@ describe("neuron accounting", () => {
     expect(n).toBeLessThan(60);
   });
 });
+
+describe("film numbers", () => {
+  it("matches on digits only and needs a real number", async () => {
+    const { isFilmNumber } = await import("../../src/twilio");
+    expect(isFilmNumber("+91 98765 43210,+15550100001", "+919876543210")).toBe(true);
+    expect(isFilmNumber("+15550100001", "+15550100001")).toBe(true);
+    expect(isFilmNumber("+15550100001", "+15550100002")).toBe(false);
+    expect(isFilmNumber(undefined, "+15550100001")).toBe(false);
+    expect(isFilmNumber("", "+15550100001")).toBe(false);
+    expect(isFilmNumber("+1555", "anonymous")).toBe(false);
+  });
+});

@@ -152,16 +152,31 @@ export const NEW_CALLER: CallerMemory = {
  * It costs no LLM time, so the caller hears Wick instantly. Deterministic: the Durable
  * Object rebuilds the same string to seed the conversation history.
  */
-export function greeting(m: CallerMemory, news = ""): string {
+export function greeting(m: CallerMemory, news = "", others = 0): string {
+  const live = others > 0 ? presence(others) : "";
   // A name saved mid-call counts as known, even if that call never finished cleanly.
   if (m.calls === 0 && !m.name) {
-    return "Hello? Hello! Goodness, this old telephone hasn't rung in eleven years. You've reached Merrow Rock lighthouse, I'm Wick, the keeper. Who have I got on the line?";
+    return `Hello? Hello! Goodness, this old telephone hasn't rung in eleven years. You've reached Merrow Rock lighthouse, I'm Wick, the keeper. ${live} Who have I got on the line?`
+      .replace(/\s+/g, " ")
+      .trim();
   }
   const who = m.name ? `${m.name}! You rang back!` : "It's you again, my friend from the far shore!";
   const reopen = chapterFor(m.chapter).reopen;
   const pet = m.keepsakes.find((k) => /\bthe puffin$/i.test(k));
   const keepsake = pet ? ` ${capitalise(pet)} says hello, by the way.` : "";
-  return `${who}${keepsake} ${news} ${reopen}`.replace(/\s+/g, " ").trim();
+  return `${who}${keepsake} ${news} ${live} ${reopen}`.replace(/\s+/g, " ").trim();
+}
+
+/**
+ * The live island, in the greeting: other callers are on the line right now. Fixed text and a
+ * count only. It also tells the caller what to do: ring the bell and the others will hear it.
+ */
+export function presence(others: number): string {
+  const who =
+    others === 1
+      ? "someone else is on the line to the island right now"
+      : `${others <= 12 ? ["", "", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"][others] : "lots of"} other callers are on the line right now`;
+  return `And funny thing, the old switchboard says ${who}. Press a key to ring the signal bell, and they'll hear it.`;
 }
 
 /**
@@ -255,6 +270,11 @@ export const LINES = {
   lostLine: "I think the storm's taken the line. Never mind, I'll keep the lamp lit for you. Ring back any time.",
   timeUp:
     "Oh! The old battery's nearly flat, I'll have to ring off. Thank you for keeping me company. Ring me again soon, and I'll tell you what happens next.",
+  /** Another caller's bell, heard live from the far shore (the live island). */
+  farBell: [
+    "Did you hear that? That's the signal bell on the far shore. Someone else is ringing the island tonight. You're not the only one out there!",
+    "There it goes again, another bell from across the water. Somebody out there is keeping us company tonight.",
+  ],
   modelDown: "Hang on, a wave's just slapped the window and I've lost my thread. What were you saying?",
   forget:
     "Right you are. I'll let the tide wash it all away, and next time we'll meet fresh, like strangers on a summer pier. Goodbye for now, friend.",

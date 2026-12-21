@@ -74,3 +74,25 @@ describe("story pacing", () => {
     for (const c of [...CHAPTERS, EPILOGUE]) expect(c.beats.length).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe("live island greeting", () => {
+  it("adds the switchboard line before the question on a first call", () => {
+    const g = greeting(NEW_CALLER, "", 1);
+    expect(g).toMatch(
+      /someone else is on the line to the island right now\. Press a key to ring the signal bell, and they'll hear it\. Who have I got on the line\?$/,
+    );
+  });
+  it("counts several callers in words, after the island news", () => {
+    const g = greeting(
+      { ...NEW_CALLER, name: "Asha", calls: 1, chapter: 1 },
+      "Since you last rang, someone named a new puffin chick.",
+      3,
+    );
+    expect(g).toMatch(
+      /puffin chick\. And funny thing, the old switchboard says three other callers are on the line right now\./,
+    );
+  });
+  it("is unchanged with nobody else on the line", () => {
+    expect(greeting(NEW_CALLER, "", 0)).toBe(greeting(NEW_CALLER));
+  });
+});

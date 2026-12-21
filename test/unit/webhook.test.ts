@@ -54,10 +54,17 @@ const AUTH = "twilio-auth-token";
 
 let db: FakeD1;
 let ashaKey: string;
+/** Other callers the fake live island reports as on the line. */
+let others = 0;
+const fakeIsland = {
+  idFromName: () => "merrow",
+  get: () => ({ count: async () => others }),
+} as unknown as Env["ISLAND"];
 function env(over: Partial<Env> = {}): Env {
   return {
     DB: db as unknown as D1Database,
     CALLS: {} as Env["CALLS"],
+    ISLAND: fakeIsland,
     MODEL: "m",
     FALLBACK_MODEL: "f",
     TTS_PROVIDER: "ElevenLabs",
@@ -103,6 +110,7 @@ async function claims(res: Response) {
 }
 
 beforeEach(async () => {
+  others = 0;
   db = new FakeD1();
   ashaKey = await callerKey("salt", ASHA);
   db.callers.set(ashaKey, {
@@ -270,5 +278,49 @@ describe("voice webhook: shared island", () => {
       "<Response><Play>https://merrow.example/audio/storm.mp3</Play><Connect>",
     );
     expect(await body(await post(env({ INTRO_SOUND: "off" }), call()))).not.toContain("<Play>");
+  });
+});
+
+describe("voice webhook: live island", () => {
+  it("tells the caller someone else is on the line, and how to reach them", async () => {
+    others = 1;
+    const res = await post(env({ TWILIO_AUTH_TOKEN: AUTH }), call(), { sign: AUTH });
+    const xml = await body(res);
+    expect(xml).toMatch(/someone else is on the line to the island right now/);
+    expect(xml).toMatch(/Press a key to ring the signal bell/);
+    expect((await claims(res))?.o).toBe(1);
+  });
+  it("says nothing about it when the island is empty", async () => {
+    const res = await post(env({ TWILIO_AUTH_TOKEN: AUTH }), call(), { sign: AUTH });
+    expect(await body(res)).not.toMatch(/switchboard/);
+    expect((await claims(res))?.o).toBeUndefined();
+  });
+  it("a slow or broken island never holds up the greeting", async () => {
+    const broken = { idFromName: () => "x", get: () => ({ count: () => new Promise(() => {}) }) };
+    const t0 = Date.now();
+    const res = await post(env({ TWILIO_AUTH_TOKEN: AUTH, ISLAND: broken as unknown as Env["ISLAND"] }), call(), {
+      sign: AUTH,
+    });
+    expect(Date.now() - t0).toBeLessThan(1000);
+    expect(await body(res)).toMatch(/Asha! You rang back!/);
+  });
+});
+
+describe("voice webhook: film recording", () => {
+  it("records only a signed call from a FILM_NUMBERS number", async () => {
+    const e = env({ TWILIO_AUTH_TOKEN: AUTH, FILM_NUMBERS: "+91 98765 43210, +15550100001" });
+    const xml = await body(await post(e, call(), { sign: AUTH }));
+    expect(xml).toMatch(
+      /<Start><Recording name="film" channels="dual" track="both" trim="do-not-trim" recordingStatusCallback="https:\/\/merrow.example\/twilio\/recording"/,
+    );
+    expect(xml.indexOf("<Start>")).toBeLessThan(xml.indexOf("<Connect>"));
+    const other = await body(await post(e, call("+15550100002"), { sign: AUTH }));
+    expect(other).not.toMatch(/<Recording/);
+  });
+  it("never records an unsigned or simulator call, or anyone when unset", async () => {
+    expect(await body(await post(env({ FILM_NUMBERS: ASHA }), call()))).not.toMatch(/<Recording/);
+    expect(await body(await post(env({ TWILIO_AUTH_TOKEN: AUTH }), call(), { sign: AUTH }))).not.toMatch(/<Recording/);
+    const sim = await post(env({ FILM_NUMBERS: ASHA }), { SimId: "s".repeat(20), From: ASHA }, { url: SIM_URL });
+    expect(await body(sim)).not.toMatch(/<Recording/);
   });
 });

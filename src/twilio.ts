@@ -77,6 +77,8 @@ export interface WsClaims {
   b?: string;
   /** Island news spoken in the greeting, so the call's Durable Object rebuilds the same line. */
   n?: string;
+  /** Other callers on the line when this call was answered (the greeting mentions them). */
+  o?: number;
 }
 
 /** Short-lived token minted by /twiml so only Twilio-initiated calls can open /ws. */
@@ -117,6 +119,11 @@ export interface RelayOptions {
   hints: string;
   /** Optional sound played before Wick picks up (TwiML <Play> ahead of <Connect>). */
   introUrl?: string;
+  /**
+   * Record this call (dual channel: caller and Wick on separate tracks) and POST the result here.
+   * Only ever set for the author's own numbers (FILM_NUMBERS), for the demo film.
+   */
+  recordingCallback?: string;
 }
 
 /**
@@ -146,7 +153,24 @@ export function relayTwiml(o: RelayOptions): string {
     .map(([k, v]) => `${k}="${xmlEscape(v)}"`)
     .join(" ");
   const intro = o.introUrl ? `<Play>${xmlEscape(o.introUrl)}</Play>` : "";
-  return `<?xml version="1.0" encoding="UTF-8"?><Response>${intro}<Connect><ConversationRelay ${a}/></Connect></Response>`;
+  const record = o.recordingCallback ? recordingTwiml(o.recordingCallback) : "";
+  return `<?xml version="1.0" encoding="UTF-8"?><Response>${record}${intro}<Connect><ConversationRelay ${a}/></Connect></Response>`;
+}
+
+/**
+ * <Start><Recording>: records the whole call in the background, both directions on separate
+ * channels, untrimmed. https://www.twilio.com/docs/voice/twiml/recording
+ */
+export function recordingTwiml(callback: string): string {
+  return `<Start><Recording name="film" channels="dual" track="both" trim="do-not-trim" recordingStatusCallback="${xmlEscape(callback)}" recordingStatusCallbackMethod="POST" recordingStatusCallbackEvent="completed"/></Start>`;
+}
+
+/** Is this caller one of the author's own film numbers? Compares digits only; never stored. */
+export function isFilmNumber(list: string | undefined, from: string | undefined): boolean {
+  const digits = (v: string) => v.replace(/\D/g, "");
+  const me = digits(from ?? "");
+  if (!list || me.length < 8) return false;
+  return list.split(",").some((n) => digits(n) === me);
 }
 
 /** Short spoken message and hang up: used when a cap is hit, so no relay session (or LLM) is started. */

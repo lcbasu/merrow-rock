@@ -31,6 +31,7 @@ import {
   systemPrompt,
   wrapUpDirective,
 } from "./story";
+import { island } from "./switchboard";
 import {
   classify,
   echoOverlap,
@@ -59,6 +60,13 @@ interface CallState {
   island: { firstCall: boolean; puffinNamed: boolean; bellRings: number };
   /** Sound cues already played this call. */
   cued: string[];
+  /** Other callers on the line when this call was answered (mentioned in the greeting). */
+  others: number;
+  /** The live island: bells from other callers heard on this call. */
+  farBells: number;
+  lastFarBellAt: number;
+  /** A far bell rang while Wick was talking: he mentions it in his next reply. */
+  farBellPending: boolean;
   memory: CallerMemory;
   history: Msg[];
   turns: number;
@@ -126,6 +134,10 @@ export class CallSession extends DurableObject<Env> {
         : "",
       island: { firstCall: true, puffinNamed: false, bellRings: 0 },
       cued: [],
+      others: Math.min(Math.max(Number(request.headers.get("x-others")) || 0, 0), 99),
+      farBells: 0,
+      lastFarBellAt: 0,
+      farBellPending: false,
       memory: { ...NEW_CALLER },
       history: [],
       turns: 0,
@@ -248,13 +260,17 @@ export class CallSession extends DurableObject<Env> {
     const spent = await neuronsToday(this.env.DB, Date.now());
     if (spent >= num(this.env.NEURON_SOFT_BUDGET, 6000)) s.model = this.env.FALLBACK_MODEL;
     // Twilio already spoke the welcome greeting from TwiML; seed it so the model knows.
-    const hello = greeting(s.memory, s.news);
+    const hello = greeting(s.memory, s.news, s.others);
     s.history = [{ role: "assistant", content: hello }];
     s.lastReply = hello;
     s.lastReplyComplete = true;
     s.speakingUntil = Date.now() + speechMs(hello);
     await this.schedule("silence", speechMs(hello) + num(this.env.SILENCE_MS, 8000));
     await this.save();
+    // On the live island's switchboard, so other callers' bells reach this call.
+    await island(this.env)
+      .join(s.callSid)
+      .catch((err) => console.error(JSON.stringify({ ev: "island_join", ok: false, error: String(err) })));
   }
 
   private async onPrompt(utterance: string): Promise<void> {
@@ -398,12 +414,60 @@ export class CallSession extends DurableObject<Env> {
     s.island.bellRings += rings;
     // The caller hears the real bell before Wick reacts to it (twice for two or more rings).
     this.cue("bell", rings >= 2 ? 2 : 1);
+    // ...and every other caller on the island hears it faintly from the far shore.
+    const callSid = s.callSid;
+    island(this.env)
+      .ring(callSid, rings)
+      .then((heard) => console.log(JSON.stringify({ ev: "island_ring", call: callSid, heard })))
+      .catch((err) => console.error(JSON.stringify({ ev: "island_ring", ok: false, error: String(err) })));
     s.history.push({
       role: "user",
       content: `(The caller pressed ${digit} on their phone keypad, and out on Merrow Rock the old signal bell rang ${rings === 1 ? "once" : `${rings} times`}.)`,
     });
     s.turns++;
     return this.respond(s.turns >= num(this.env.WRAP_TURNS, 8));
+  }
+
+  /**
+   * The live island (RPC from the Island object): another caller just rang the signal bell. This
+   * call hears it faintly from the far shore, and Wick reacts. Only a ring count arrives here,
+   * never anything about the other caller. Returns "gone" if this call can no longer hear.
+   */
+  async farBell(rings: number): Promise<"heard" | "muted" | "gone"> {
+    if (this.setupDone) await this.setupDone.catch(() => {});
+    const s = this.s ?? (await this.ctx.storage.get<CallState>("s")) ?? null;
+    if (!s || s.finalized || s.phase === "ended") return "gone";
+    this.s = s;
+    const now = Date.now();
+    // At most three far bells a call, 15 s apart, so nobody can drown out someone else's story.
+    if (s.phase !== "talk" || s.farBells >= 3 || now - s.lastFarBellAt < 15_000) return "muted";
+    s.farBells++;
+    s.lastFarBellAt = now;
+    this.cue("farbell");
+    console.log(JSON.stringify({ ev: "far_bell", call: s.callSid, n: s.farBells, rings: Math.min(rings, 9) }));
+    s.farBellPending = true;
+    await this.save();
+    // Wick reacts as soon as he is free: now if he is listening, or once his current line ends.
+    // If the caller speaks first, his next reply mentions the bell instead (see respond()).
+    const n = s.farBells;
+    setTimeout(
+      () => this.farBellLine(n).catch(() => {}),
+      Math.max(0, s.speakingUntil - now) + (this.active ? 1500 : 300),
+    );
+    return "heard";
+  }
+
+  private async farBellLine(n: number): Promise<void> {
+    const s = await this.state();
+    if (!s.farBellPending || s.farBells !== n || s.phase !== "talk") return;
+    if (this.active || Date.now() < s.speakingUntil) {
+      // Still talking (a longer reply than expected): try again shortly.
+      setTimeout(() => this.farBellLine(n).catch(() => {}), 800);
+      return;
+    }
+    s.farBellPending = false;
+    await this.clearAlarm();
+    await this.speak(pick(LINES.farBell, n - 1));
   }
 
   async alarm(): Promise<void> {
@@ -429,7 +493,7 @@ export class CallSession extends DurableObject<Env> {
    * assets (no paid service). Not preemptible, so Wick's next words follow it; the caller can
    * still talk over it.
    */
-  private cue(name: "bell" | "storm", loop = 1): void {
+  private cue(name: "bell" | "storm" | "farbell", loop = 1): void {
     if (this.env.SOUND_CUES === "off" || !this.s?.origin) return;
     this.send({
       type: "play",
@@ -473,6 +537,14 @@ export class CallSession extends DurableObject<Env> {
       ...s.history.slice(-HISTORY_WINDOW),
     ];
     if (wrap) messages.push({ role: "system", content: wrapUpDirective(s.memory) });
+    if (s.farBellPending) {
+      s.farBellPending = false;
+      messages.push({
+        role: "system",
+        content:
+          "Just now, faintly across the water, another caller's signal bell rang on the far shore, and this caller heard it too. Mention it in a few words: they are not alone out there tonight.",
+      });
+    }
     const storm = wrap ? null : cueFor(s.memory, s.turns);
     if (storm && !s.cued.includes(storm)) {
       s.cued.push(storm);
@@ -639,6 +711,9 @@ export class CallSession extends DurableObject<Env> {
     this.cancelActive();
     await this.ctx.storage.deleteAlarm();
     await this.save();
+    await island(this.env)
+      .leave(s.callSid)
+      .catch((err) => console.error(JSON.stringify({ ev: "island_leave", ok: false, error: String(err) })));
     // Mid-call writes land first (the queue can grow while we wait).
     for (let p = this.bg; ; p = this.bg) {
       await p;

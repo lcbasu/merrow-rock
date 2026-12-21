@@ -16,9 +16,17 @@
     }
   ],
   "durable_objects": {
-    "bindings": [{ "name": "CALLS", "class_name": "CallSession" }]
+    "bindings": [
+      { "name": "CALLS", "class_name": "CallSession" },
+      { "name": "ISLAND", "class_name": "Island" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CallSession"] }],
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["CallSession"] },
+    { "tag": "v2", "new_sqlite_classes": ["Island"] }
+  ],
+  // Film recordings of the author's own calls (FILM_NUMBERS), 30-day TTL. Nobody else is recorded.
+  "kv_namespaces": [{ "binding": "FILM", "id": "2ce4b43fcb6841ad9bddd6e7e1ca54a2" }],
   "vars": {
     "MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
     "FALLBACK_MODEL": "@cf/meta/llama-3.1-8b-instruct-fp8-fast",
@@ -55,8 +63,12 @@
         }
       ],
       "durable_objects": {
-        "bindings": [{ "name": "CALLS", "class_name": "CallSession" }]
+        "bindings": [
+          { "name": "CALLS", "class_name": "CallSession" },
+          { "name": "ISLAND", "class_name": "Island" }
+        ]
       },
+      "kv_namespaces": [{ "binding": "FILM", "id": "00000000000000000000000000000000" }],
       "vars": {
         "LLM_MODE": "mock",
         "MOCK_TOKEN_MS": "40",
@@ -80,6 +92,8 @@
         "WS_SECRET": "test-only-ws-secret",
         // Test-only: lets the e2e suite sign webhooks exactly as Twilio does.
         "TWILIO_AUTH_TOKEN": "test-only-twilio-token",
+        // Test-only: this made-up number's calls get the film recording TwiML.
+        "FILM_NUMBERS": "+15550001234",
         "HASH_SALT": "test-only-salt"
       }
     }
