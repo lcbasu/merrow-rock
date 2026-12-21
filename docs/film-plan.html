@@ -435,50 +435,54 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
 <div class="wrap">
 
 <header>
-  <div class="kicker">Merrow Rock · version 1 · 18 December 2026</div>
-  <h1>Demo film: <mark>he remembers you, and strangers changed his island</mark></h1>
-  <p class="lede">A 2:29 cut that opens cold on the strongest moment: the call back. In the first 15 seconds you hear the storm, Wick greet the caller by name and puffin, and tell them what other callers did on the island since. Every voice is Wick's, from real calls, with no narration, so there is no AI voice of Lokesh.</p>
+  <div class="kicker">Merrow Rock · version 2 · 21 December 2026</div>
+  <h1>Demo film: <mark>a real call, and a stranger's bell rings on it, live</mark></h1>
+  <p class="lede">A ~2:35 film built only from real calls that Twilio records (dual channel) and a scene renderer. It opens on call 1's greeting: the storm, then Wick says someone else is on the line. No screen recording, no speakerphone, no narration, no AI voice of Lokesh. Lokesh's part: about 6 minutes of calls with one helper.</p>
   <nav class="toc2">
     <a href="#cut">The cut</a>
-    <a href="#shoot">How to record</a>
-    <a href="#lines">What to say</a>
+    <a href="#record">What to record</a>
     <a href="#build">Pipeline</a>
     <a href="#tracker">Tasks</a>
   </nav>
 </header>
 
 <section id="cut" class="first">
-  <h2>The cut (2:28, rule: under 3:00)</h2>
+  <h2>The cut (about 2:35; the rule is under 3:00)</h2>
   <div class="tbl"><table>
-    <tr><th>#</th><th>Time</th><th>On screen</th><th>Caption</th><th>Status</th></tr>
-    <tr><td class='w-id'>L0</td><td>0:00–0:15</td><td>Cold open on call 2 (the head of the L4 take). Storm sound, then: “Lokesh! You rang back! Biscuit the puffin says hello. Since you last rang, someone kept Old Bess burning through the storm…”</td><td>Call 2 · he remembers you · strangers changed his island</td><td><span class="pill st-to-do">Record (Lokesh)</span></td></tr><tr><td class='w-id'>S1</td><td>0:15–0:19</td><td>Title card: “He remembers you. The island remembers everyone.”</td><td></td><td><span class="pill st-done">Built: film/film.html</span></td></tr><tr><td class='w-id'>L1</td><td>0:19–0:29</td><td>Rewind to call 1: dial on speaker, the storm, then “this old telephone hasn't rung in eleven years”.</td><td>Call 1 · the storm plays before he picks up</td><td><span class="pill st-to-do">Record (Lokesh)</span></td></tr><tr><td class='w-id'>L2</td><td>0:29–0:59</td><td>Give your name, name the puffin, then talk over Wick mid-sentence.</td><td>Barge-in: Wick stops at once and keeps only what you heard</td><td><span class="pill st-to-do">Record (Lokesh)</span></td></tr><tr><td class='w-id'>S2</td><td>0:59–1:12</td><td>Architecture: phone → Twilio → Worker → Durable Object → Workers AI + D1</td><td></td><td><span class="pill st-done">Built: film/film.html</span></td></tr><tr><td class='w-id'>L3</td><td>1:12–1:40</td><td>Press 5: a real ship's bell plays, then Wick reacts. Stay silent for one nudge, then say goodbye: cliffhanger and hang-up.</td><td>A real bell, not a sound effect in words · every call ends on a cliffhanger</td><td><span class="pill st-to-do">Record (Lokesh)</span></td></tr><tr><td class='w-id'>S3</td><td>1:40–1:49</td><td>Memory and island card: your memory is yours; only anonymous world events are shared</td><td></td><td><span class="pill st-done">Built: film/film.html (re-render)</span></td></tr><tr><td class='w-id'>L4</td><td>1:49–2:13</td><td>The rest of call 2: Wick asks about your news, and the fog chapter begins.</td><td>He asks about your real life · the story moved on</td><td><span class="pill st-to-do">Record (Lokesh)</span></td></tr><tr><td class='w-id'>S4</td><td>2:13–2:21</td><td>Stats: ~450 ms first token, 0 ms greeting wait, 1 shared island</td><td></td><td><span class="pill st-done">Built: film/film.html (re-render)</span></td></tr><tr><td class='w-id'>S5</td><td>2:21–2:28</td><td>End card: the number and the repo</td><td></td><td><span class="pill st-done">Built: film/film.html</span></td></tr>
+    <tr><th>#</th><th>From the recording</th><th>Headline on screen</th><th>Twilio feature shown</th></tr>
+    <tr><td class="w-id">1</td><td>Call 1 from its first second: storm, then the greeting, ending “…Press a key to ring the signal bell, and they'll hear it.”</td><td>A real phone call. Someone else is on the island right now.</td><td>TwiML <code>&lt;Play&gt;</code> + <code>welcomeGreeting</code></td></tr>
+    <tr><td class="w-id">2</td><td>Title card (3.6 s)</td><td>Ring Keeper Wick on Merrow Rock</td><td></td></tr>
+    <tr><td class="w-id">3</td><td>“Hi Wick, I'm Lokesh” … “hackathon” and Wick's reply</td><td>He learns your name. You name the puffin.</td><td>Deepgram → Llama 3.3 → ElevenLabs, streamed tokens</td></tr>
+    <tr><td class="w-id">4</td><td>3 s of Wick talking, then “Wait, wait, is the storm close?” and his answer</td><td>Talk over him: he stops at once…</td><td><code>interrupt</code>, <code>utteranceUntilInterrupt</code></td></tr>
+    <tr><td class="w-id">5</td><td>The far bell, Wick's “Did you hear that?”, “I heard it! Who was that?”, his reply</td><td>Another caller just rang the island's bell. You hear it, live.</td><td>Island Durable Object → <code>play</code></td></tr>
+    <tr><td class="w-id">6</td><td>Scene: two phones, one island (8 s)</td><td>Strangers on two phones, one island</td><td></td></tr>
+    <tr><td class="w-id">7</td><td>“Hello? Are you still there?” to the end of call 1</td><td>Silence gets a gentle nudge. Every call ends on a cliffhanger.</td><td>alarm, <code>end</code></td></tr>
+    <tr><td class="w-id">8</td><td>Scene: architecture (10 s)</td><td>One call, end to end</td><td></td></tr>
+    <tr><td class="w-id">9</td><td>Call 2 from its first second through Wick asking about the hackathon</td><td>Ring back: he knows you, your puffin, your news…</td><td>memory + island events in the greeting</td></tr>
+    <tr><td class="w-id">10</td><td>Stats (6.5 s), end card (6 s)</td><td>~450 ms · 0 ms · 34 + 95 tests</td><td></td></tr>
   </table></div>
-  <p class="small">Source: film/script.json. compose.sh reads it, so edit the times there.</p>
+  <p class="small">Source: <code>film/cuts.json</code>. Cuts are anchored on words, not times, so a new take re-cuts itself. Dry run with placeholder audio on 21 Dec 2026: 151 s, rendered in 1.5 min on AWS.</p>
 </section>
 
-<section id="shoot">
-  <h2>How to record the live clips</h2>
+<section id="record">
+  <h2>What to record: about 6 minutes, you and one helper</h2>
+  <p class="small">Your calls from +91 97420 97429 are recorded by Twilio (the Worker's <code>FILM_NUMBERS</code>); no one else is. Your phone can be on the handset, no speaker, any room. The helper (for example Riya) uses a second phone; her calls are not recorded. Do this in one sitting, in this order.</p>
   <div class="tbl"><table>
-    <tr><th>Item</th><th>Setup</th></tr>
-    <tr><td class="w-id">Picture</td><td>Mac screen split in two. Left: a large caption-style transcript, made by running <code>npx wrangler tail --format pretty</code> filtered to ttft and call_end. Right: the phone's dialer, via iPhone Mirroring or a camera shot of the phone. Record with QuickTime › New Screen Recording.</td></tr>
-    <tr><td class="w-id">Sound</td><td>Phone on speaker, 30 cm from the Mac mic, in a quiet room. In QuickTime choose Options › Microphone: MacBook mic. iOS screen recording does not capture call audio, so don't rely on it.</td></tr>
-    <tr><td class="w-id">Calling from India</td><td>A US number costs international rates. A VoIP app with US calling gives the cleanest sound if it runs on the Mac (record system audio). Otherwise use a phone with an international pack.</td></tr>
-    <tr><td class="w-id">Takes</td><td>L1–L3 come from one call (start recording before dialling). Then make the island move: a friend rings and names a puffin, or run <code>npm run sim -- --base https://merrow-rock.lokesh-4ec.workers.dev --script "hi wick|i'm sam|i just got back from work|let's call it pebble"</code>. Then call back for L4; its first 15 seconds become L0. Do two full takes and keep the better one.</td></tr>
-    <tr><td class="w-id">Before the shoot</td><td>Token set and signed (20 Dec). Run <code>npm run smoke</code> first; call 1 of <a href="manual-test.html">manual-test.html</a> resets your memory, so the film's first call is a true first call.</td></tr>
-    <tr><td class="w-id">Files</td><td>Save as film/footage/L1.mp4 … L4.mp4. The folder is gitignored, so footage stays local; only the final film goes to YouTube.</td></tr>
+    <tr><th>#</th><th>Who</th><th>Do or say</th><th>You should hear</th></tr>
+    <tr><td class="w-id">0</td><td>You</td><td>Ring +1 831 777 2747. After the greeting: “Please forget me.”</td><td>Wick lets the tide wash it away and hangs up (resets you to a first-time caller).</td></tr>
+    <tr><td class="w-id">1</td><td>Helper</td><td>Ring +1 831 777 2747. Chat to Wick normally (“Hi Wick, I'm Riya”, name the puffin…). Keep chatting; don't press keys yet.</td><td>A normal story call. She stays on until step 6.</td></tr>
+    <tr><td class="w-id">2</td><td>You</td><td>Within a minute, ring again. Say nothing until the greeting ends.</td><td>Storm, then “…hasn't rung in eleven years… the old switchboard says someone else is on the line to the island right now. Press a key to ring the signal bell, and they'll hear it. Who have I got on the line?”</td></tr>
+    <tr><td class="w-id">3</td><td>You</td><td>“Hi Wick, I'm Lokesh.”</td><td>Your name, and a puffin to name.</td></tr>
+    <tr><td class="w-id">4</td><td>You</td><td>“Let's call it Biscuit. And I'm building something for a hackathon.”</td><td>He takes Biscuit and starts a longer reply.</td></tr>
+    <tr><td class="w-id">5</td><td>You</td><td>While he's mid-sentence: “Wait, wait, is the storm close?” Let him answer fully.</td><td>He stops at once and answers.</td></tr>
+    <tr><td class="w-id">6</td><td>Helper</td><td>On your nod: press 5 on her keypad, then say bye and hang up.</td><td>You: a distant bell, then “Did you hear that? That's the signal bell on the far shore…”</td></tr>
+    <tr><td class="w-id">7</td><td>You</td><td>“I heard it! Who was that?” Let him answer.</td><td>A warm reply.</td></tr>
+    <tr><td class="w-id">8</td><td>You</td><td>Stay silent about 10 seconds.</td><td>“Hello? Are you still there? The wind's so loud I can't tell.”</td></tr>
+    <tr><td class="w-id">9</td><td>You</td><td>“I have to go, bye Wick!”</td><td>A cliffhanger, then he hangs up.</td></tr>
+    <tr><td class="w-id">10</td><td>Helper</td><td>Ring again: “Hi Wick, it's Riya again.” → “Let's light the lamp for the little boat.” → press 9 → “Bye Wick!” and hang up.</td><td>This leaves news on the island for your call back.</td></tr>
+    <tr><td class="w-id">11</td><td>You</td><td>Ring again. Say nothing until the greeting ends. Then “Hi Wick, it's me!” Let him answer, then “Bye, Wick!”</td><td>“Lokesh! You rang back! Biscuit the puffin says hello… Since you last rang, someone helped signal a little boat home through the fog, and the signal bell rang nine times from the far shore…” and he asks about the hackathon.</td></tr>
   </table></div>
-</section>
-
-<section id="lines">
-  <h2>What to say (the caller's lines)</h2>
-  <div class="tbl"><table>
-    <tr><th>Clip</th><th>You say</th><th>Wick should</th></tr>
-    <tr><td class="w-id">L1</td><td>(dial, wait) "Hello?"</td><td>Answer at once: the telephone hasn't rung in eleven years.</td></tr>
-    <tr><td class="w-id">L2</td><td>"Hi Wick, I'm Lokesh." → "Let's call the puffin Biscuit." → while he is answering, cut in with "Wait, wait, is the storm close?"</td><td>Use your name, take the puffin name, stop mid-word when you talk over him, then answer the storm question.</td></tr>
-    <tr><td class="w-id">L3</td><td>Press 5. Stay silent about 10 seconds. Then "I have to go, bye Wick!"</td><td>A real bell plays (twice), then Wick reacts to the five rings; a gentle "still there?"; a cliffhanger about the light on the horizon; hang-up.</td></tr>
-    <tr><td class="w-id">L4 (and L0)</td><td>(call again, say nothing until he finishes the greeting) "Hi Wick, it's me!"</td><td>Storm, then "Lokesh! You rang back! Biscuit the puffin says hello... Since you last rang, someone named a new puffin chick..." He asks about what you shared, and the fog chapter begins.</td></tr>
-  </table></div>
-  <p class="small">Mention one real-life thing in L2, for example "I'm building something for a hackathon", so L4 shows Wick asking about it.</p>
+  <p class="small">If a line comes out wrong, carry on: the cut uses the words that were said. If step 2's greeting doesn't mention the switchboard, the helper's call had already ended: ring off, have her call again, and redo from step 2 (you get 6 calls a day; she gets 6). Then tell Claude “recorded”; everything else is automatic.</p>
 </section>
 
 <section id="build">
@@ -491,14 +495,18 @@ table.trk th{font-size:12px;white-space:normal;vertical-align:bottom}table.trk t
   <figure>
     <div class="dia dia-wide"><pre class="mermaid">
 flowchart LR
-  H["film/film.html&lt;br/&gt;5 scenes, seek(t)"]:::built --> R["render.mjs clips&lt;br/&gt;out/*.mp4"]:::built
-  F["Live call footage&lt;br/&gt;film/footage/L1-L4"]:::new --> C["compose.sh&lt;br/&gt;script.json EDL, captions"]:::built
-  R --> C --> O["out/merrow-rock-film.mp4&lt;br/&gt;2:30, -16 LUFS"]:::built --> Y["YouTube (unlisted or public)"]:::ext
+  C["Lokesh's calls&lt;br/&gt;FILM_NUMBERS"]:::new --> T["Twilio &lt;Start&gt;&lt;Recording&gt;&lt;br/&gt;dual channel"]:::ext
+  T -- "signed callback" --> K["/twilio/recording&lt;br/&gt;WAV into KV, 30 days"]:::built
+  K --> P["scripts/film-pull.mjs"]:::built --> W["AWS spot box&lt;br/&gt;whisper word times"]:::built
+  W --> X["tools/cut.mjs&lt;br/&gt;cuts.json, word anchors"]:::built --> A["tools/audio.py&lt;br/&gt;real audio + score"]:::built
+  X --> R["tools/render.mjs&lt;br/&gt;film.html + engine.js"]:::built
+  A --> O["out/merrow-rock-film-1080p.mp4&lt;br/&gt;+ .srt + thumbnail"]:::built
+  R --> O --> Y["YouTube"]:::ext
   classDef built fill:#F3F0E8,stroke:#8A8373,color:#17140C
   classDef new fill:#D8F0DF,stroke:#1D7446,color:#17140C,stroke-width:2px
   classDef ext fill:#E3EAF5,stroke:#3D5A80,color:#17140C
 </pre></div>
-    <figcaption class="small">Commands: <code>cd film && npm i playwright-core@1 --no-save && node render.mjs clips && ./compose.sh</code>. The pipeline was dry-run with stand-in footage on 18 Dec 2026.</figcaption>
+    <figcaption class="small">Render box: <code>~/Developer/hackathons/scripts/aws-film/render.sh up | build film/ | down</code> (c7i.4xlarge spot, tagged purpose=hackathon, terminated after each run). Dry run on 21 Dec: 14 min of box time, under $0.20.</figcaption>
   </figure>
 </section>
 
@@ -568,7 +576,7 @@ flowchart LR
 <script>
 (function () {
   // Task tracker data. Statuses: To do, In progress, Needs your decision, Blocked, Done, Moved.
-  var UPDATED = "20 December 2026, 20:30 IST";
+  var UPDATED = "21 December 2026, 12:00 IST";
   var STAGES = [
  {
   "k": "built",
@@ -576,11 +584,11 @@ flowchart LR
  },
  {
   "k": "shoot",
-  "label": "Shoot (Lokesh)"
+  "label": "Record (Lokesh)"
  },
  {
   "k": "post",
-  "label": "Cut and upload"
+  "label": "Render and upload"
  }
 ];
   var STATUSES = ["To do", "In progress", "Needs your decision", "Blocked", "Done", "Moved"];
@@ -590,59 +598,59 @@ flowchart LR
   "s": "built",
   "st": "Done",
   "size": "M",
-  "t": "HTML scenes: title, architecture, memory, stats, end",
-  "what": "film/film.html with seek(t).",
-  "why": "Polished scenes need no editing app.",
-  "how": "render.mjs renders each scene with system Chrome.",
-  "done": "Stills checked 18 Dec.",
-  "ref": "film/film.html"
+  "t": "Film recording of Lokesh's own calls",
+  "what": "FILM_NUMBERS calls get <Start><Recording channels=dual>; signed callback stores the WAV in KV.",
+  "why": "Real call audio, straight from Twilio: no speakerphone or screen recording.",
+  "how": "src/film.ts, src/twilio.ts recordingTwiml (PR #8).",
+  "done": "Deployed; FILM_NUMBERS set to Lokesh's number.",
+  "ref": "merrow-rock #8"
  },
  {
   "id": 2,
   "s": "built",
   "st": "Done",
-  "size": "S",
-  "t": "EDL and compose script",
-  "what": "script.json plus compose.sh (captions, loudness, concat).",
-  "why": "Re-cut in seconds when a take changes.",
-  "how": "ffmpeg + jq.",
-  "done": "Dry run with stand-in footage: 150.5 s.",
-  "ref": "film/compose.sh"
+  "size": "M",
+  "t": "Live island: callers hear each other's bells",
+  "what": "Island Durable Object; far bell + Wick's line on every other open call; presence in the greeting.",
+  "why": "The film's wow moment and the Innovation criterion.",
+  "how": "src/live.ts, src/switchboard.ts (PR #8, #9).",
+  "done": "Verified on production with two simulator calls.",
+  "ref": "merrow-rock #8, #9"
  },
  {
   "id": 3,
-  "s": "shoot",
+  "s": "built",
   "st": "Done",
-  "size": "S",
-  "t": "Point the number at /twiml",
-  "what": "Coordinator/main session sets the Voice webhook.",
-  "why": "No live call before this.",
-  "how": "See docs/submission.html task 6.",
-  "done": "Done: the number reaches /twiml and calls are signed (20 Dec).",
-  "ref": ""
+  "size": "M",
+  "t": "Film pipeline from recordings",
+  "what": "whisper word times, word-anchored cuts, call-card renderer, score, captions, thumbnail.",
+  "why": "Turns the recordings into the film with no manual editing.",
+  "how": "film/ (engine.js, tools/, cuts.json, build.sh).",
+  "done": "Dry run with placeholder audio rendered 151 s on AWS.",
+  "ref": "film/"
  },
  {
   "id": 4,
   "s": "shoot",
   "st": "To do",
-  "size": "M",
-  "t": "Record L1–L4",
-  "what": "Two calls following 'What to say'.",
-  "why": "The rules want a live call in the first 10–15 s.",
-  "how": "QuickTime screen + mic, phone on speaker.",
-  "done": "film/footage/L1–L4.mp4 exist.",
-  "ref": ""
+  "size": "S",
+  "t": "Record the calls (about 6 min, with a helper)",
+  "what": "Steps 0–11 in 'What to record'.",
+  "why": "Only real calls go in the film.",
+  "how": "Your phone and a helper's phone.",
+  "done": "You tell Claude 'recorded'.",
+  "ref": "#record"
  },
  {
   "id": 5,
   "s": "post",
   "st": "To do",
   "size": "S",
-  "t": "Render, compose, watch once",
-  "what": "node render.mjs clips && ./compose.sh",
+  "t": "Pull, render on AWS, check",
+  "what": "film-pull.mjs → render.sh up/build/down.",
   "why": "Final file under 3 minutes.",
-  "how": "Claude can run it once footage exists.",
-  "done": "out/merrow-rock-film.mp4 under 180 s.",
+  "how": "Claude runs it.",
+  "done": "out/merrow-rock-film-1080p.mp4 under 180 s, watched once.",
   "ref": ""
  },
  {
@@ -650,11 +658,11 @@ flowchart LR
   "s": "post",
   "st": "To do",
   "size": "S",
-  "t": "Upload to YouTube",
-  "what": "Title: Merrow Rock: Ring Keeper Wick (Twilio Voice AI Hackathon).",
-  "why": "The Devpost form needs a YouTube link.",
-  "how": "Lokesh uploads; public or unlisted.",
-  "done": "Link pasted into Devpost.",
+  "t": "Upload to YouTube (public or unlisted)",
+  "what": "Title: Merrow Rock: Ring Keeper Wick (Twilio Voice AI Hackathon). Captions: out/merrow-rock-film.srt.",
+  "why": "Devpost needs a YouTube link.",
+  "how": "Lokesh's YouTube account.",
+  "done": "Link in the Devpost form.",
   "ref": ""
  }
 ];

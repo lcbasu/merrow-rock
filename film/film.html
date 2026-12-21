@@ -2,41 +2,70 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Merrow Rock: film scenes</title>
-<!-- Every frame is a pure function of t: window.seek(t) sets the stage. render.mjs steps t frame by frame. -->
+<title>Merrow Rock: the film</title>
+<!-- Every frame is a pure function of t: window.seek(t). The calls are drawn by engine.js from the
+     real Twilio recordings (build/timeline.js, written by tools/cut.mjs); the scenes are below. -->
 <style>
-  @import url("https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif&family=Inter:wght@400;600&display=swap");
-  :root { --ink:#f4ecd8; --dim:#b9b09a; --gold:#ffd27a; --sea:#0d1b2a; --sea2:#1b2f45; --line:#3a5373; }
+  @import url("https://fonts.googleapis.com/css2?family=Hedvig+Letters+Serif&family=Inter:wght@400;500;600&display=swap");
+  :root { --ink:#f4ecd8; --dim:#b9b09a; --gold:#ffd27a; --sea:#0d1b2a; --sea2:#1b2f45; --line:#3a5373;
+          --agent:#ffd27a; --caller:#8fc3ff; }
   html, body { margin:0; width:1920px; height:1080px; overflow:hidden; background:var(--sea); color:var(--ink); font-family:Inter, system-ui, sans-serif; }
   .scene { position:absolute; inset:0; opacity:0; }
-  .serif { font-family:"Hedvig Letters Serif", Georgia, serif; }
+  .serif { font-family:"Hedvig Letters Serif", Georgia, serif; font-weight:400; }
   #sky { position:absolute; inset:0; background:radial-gradient(1400px 700px at 70% 10%, #24405f 0%, var(--sea) 60%); }
   #beam { position:absolute; left:1460px; top:300px; width:1600px; height:240px; transform-origin:0 50%;
           background:linear-gradient(90deg, rgba(255,210,122,.55), rgba(255,210,122,0)); clip-path:polygon(0 45%, 100% 0, 100% 100%, 0 55%); }
   #tower { position:absolute; left:1400px; top:300px; width:120px; height:560px; }
   #sea { position:absolute; left:0; right:0; bottom:0; height:240px; background:linear-gradient(#16304a, #0a1622); }
-  .title h1 { position:absolute; left:160px; top:330px; margin:0; font-size:120px; line-height:1.02; font-weight:400; }
-  .title p { position:absolute; left:164px; top:620px; margin:0; font-size:40px; color:var(--dim); max-width:1100px; }
-  .title .tag { position:absolute; left:164px; top:250px; font-size:30px; color:var(--gold); letter-spacing:.02em; }
-  .arch h2, .mem h2, .stats h2 { position:absolute; left:160px; top:110px; margin:0; font-size:72px; font-weight:400; }
-  .box { position:absolute; width:300px; padding:26px 22px; border:2px solid var(--line); border-radius:18px; background:rgba(27,47,69,.85); text-align:center; font-size:30px; line-height:1.25; }
-  .box small { display:block; color:var(--dim); font-size:22px; margin-top:8px; }
+  .bg { background:radial-gradient(1400px 700px at 70% 10%, #24405f 0%, var(--sea) 60%); }
+
+  /* ---- the live call card (engine.js) ---- */
+  .call { background:radial-gradient(1500px 800px at 80% -10%, #213b58 0%, var(--sea) 62%); }
+  .cl-head { position:absolute; left:120px; top:70px; display:flex; gap:22px; align-items:center; font-size:28px; color:var(--dim); }
+  .cl-live { display:flex; align-items:center; gap:12px; padding:8px 20px; border-radius:999px; background:rgba(242,84,91,.16); color:#ff8d92; font-weight:600; }
+  .cl-live i { width:14px; height:14px; border-radius:50%; background:#f2545b; box-shadow:0 0 0 6px rgba(242,84,91,.25); }
+  .cl-cap { position:absolute; left:120px; top:140px; width:1680px; margin:0; font:400 64px/1.12 "Hedvig Letters Serif", Georgia, serif; color:var(--ink); }
+  .cl-phone { position:absolute; left:120px; top:330px; width:760px; height:600px; border-radius:36px; background:rgba(19,36,56,.92); border:2px solid var(--line); box-shadow:0 40px 90px -50px #000; }
+  .cl-num { position:absolute; left:48px; top:40px; font:400 52px "Hedvig Letters Serif", Georgia, serif; color:var(--ink); }
+  .cl-time { position:absolute; right:48px; top:52px; font-size:34px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #cl-wave { position:absolute; left:30px; top:160px; width:700px; height:260px; }
+  .cl-lanes { position:absolute; left:48px; bottom:110px; display:flex; gap:34px; font-size:26px; color:var(--dim); }
+  .cl-k::before { content:""; display:inline-block; width:16px; height:16px; border-radius:4px; margin-right:10px; vertical-align:-1px; }
+  .cl-k-agent::before { background:var(--agent); } .cl-k-caller::before { background:var(--caller); }
+  .cl-event { position:absolute; left:48px; right:48px; bottom:30px; height:62px; border-radius:16px; background:rgba(255,210,122,.14); color:var(--gold); font-size:28px; display:flex; align-items:center; gap:14px; padding:0 22px; opacity:0; transform-origin:center; }
+  .cl-script { position:absolute; left:960px; top:330px; width:840px; height:600px; overflow:hidden; display:flex; flex-direction:column; justify-content:flex-end; }
+  .ln { margin:0 0 26px; font-size:38px; line-height:1.36; }
+  .ln b { display:block; font-size:24px; font-weight:600; margin-bottom:4px; }
+  .ln-agent b { color:var(--agent); } .ln-caller b { color:var(--caller); }
+  .w-next { opacity:.22; } .w-now { color:#fff; } .w-said { color:var(--ink); }
+  .cl-note { position:absolute; left:960px; top:250px; width:840px; font-size:26px; line-height:1.35; color:#C9D3E6; font-style:italic; opacity:0; }
+  .cl-chip { position:absolute; left:120px; top:960px; font-size:27px; color:var(--gold); opacity:0; }
+  .cl-chip code { font-family:ui-monospace, Menlo, monospace; font-size:25px; background:rgba(255,210,122,.12); padding:2px 10px; border-radius:8px; }
+  .cl-real { position:absolute; right:120px; top:1010px; font-size:20px; color:#7f8aa0; }
+
+  /* ---- scenes ---- */
+  .title h1 { position:absolute; left:160px; top:330px; margin:0; font-size:120px; line-height:1.02; }
+  .title p { position:absolute; left:164px; top:620px; margin:0; font-size:40px; color:var(--dim); max-width:1100px; line-height:1.3; }
+  .title .tag { position:absolute; left:164px; top:250px; font-size:30px; color:var(--gold); }
+  h2.h { position:absolute; left:160px; top:100px; margin:0; font-size:70px; }
+  .box { position:absolute; width:300px; padding:24px 22px; border:2px solid var(--line); border-radius:18px; background:rgba(27,47,69,.92); text-align:center; font-size:29px; line-height:1.25; }
+  .box small { display:block; color:var(--dim); font-size:21px; margin-top:8px; }
   .box.cf { border-color:#f6a35b; } .box.tw { border-color:#f2545b; }
   .wire { position:absolute; height:4px; background:var(--gold); transform-origin:0 50%; border-radius:2px; }
-  .wl { position:absolute; font-size:22px; color:var(--gold); }
-  .card { position:absolute; padding:34px 40px; border-radius:22px; background:rgba(27,47,69,.9); border:2px solid var(--line); font-size:38px; line-height:1.35; width:1500px; left:210px; }
-  .card b { color:var(--gold); font-weight:600; }
-  .card .who { font-size:24px; color:var(--dim); margin-bottom:10px; }
-  .kpi { position:absolute; top:330px; width:520px; text-align:left; }
-  .kpi .n { font-size:124px; white-space:nowrap; font-family:"Hedvig Letters Serif", Georgia, serif; color:var(--gold); line-height:1; }
-  .kpi .l { font-size:32px; color:var(--dim); margin-top:18px; line-height:1.3; }
-  .end h1 { position:absolute; left:0; right:0; top:300px; text-align:center; margin:0; font-size:96px; font-weight:400; }
-  .end .num { position:absolute; left:0; right:0; top:470px; text-align:center; font-size:120px; color:var(--gold); font-family:"Hedvig Letters Serif", Georgia, serif; }
-  .end p { position:absolute; left:0; right:0; top:660px; text-align:center; font-size:36px; color:var(--dim); }
-  .end .repo { top:760px; font-size:30px; }
-  /* Caption bar used over live-call footage: render with --only=caption and key it over the clip. */
-  .cap { position:absolute; left:120px; right:120px; bottom:70px; padding:22px 30px; border-radius:16px; background:rgba(8,16,26,.82); font-size:40px; line-height:1.3; }
-  .cap b { color:var(--gold); font-weight:600; }
+  .wl { position:absolute; font-size:26px; color:var(--gold); }
+  .isle { position:absolute; left:760px; top:560px; width:400px; height:150px; }
+  .ph { position:absolute; top:300px; width:300px; height:420px; border-radius:40px; background:rgba(19,36,56,.95); border:2px solid var(--line); text-align:center; }
+  .ph .who { margin-top:40px; font-size:30px; color:var(--dim); }
+  .ph .n { margin-top:14px; font:400 40px "Hedvig Letters Serif", Georgia, serif; }
+  .ph .say { position:absolute; left:20px; right:20px; bottom:34px; font-size:25px; line-height:1.3; color:var(--gold); }
+  .ring { position:absolute; border:3px solid var(--gold); border-radius:50%; opacity:0; }
+  .kpi { position:absolute; top:330px; width:520px; }
+  .kpi .n { font:400 118px/1 "Hedvig Letters Serif", Georgia, serif; white-space:nowrap; color:var(--gold); }
+  .kpi .l { font-size:31px; color:var(--dim); margin-top:18px; line-height:1.3; }
+  .end h1 { position:absolute; left:0; right:0; top:290px; text-align:center; margin:0; font-size:96px; }
+  .end .num { position:absolute; left:0; right:0; top:460px; text-align:center; font:400 120px "Hedvig Letters Serif", Georgia, serif; color:var(--gold); }
+  .end p { position:absolute; left:0; right:0; top:650px; text-align:center; font-size:36px; color:var(--dim); margin:0; }
+  .end .repo { top:740px; font-size:30px; }
 </style>
 </head>
 <body>
@@ -48,101 +77,93 @@
 <section class="scene title" id="s-title">
   <div class="tag">Twilio Voice AI Hackathon · Track 2: Voice-First NPC</div>
   <h1 class="serif">Ring Keeper Wick<br>on Merrow Rock</h1>
-  <p>He remembers you. The island remembers everyone: what other callers did is waiting when you ring back.</p>
+  <p>A lighthouse keeper on a real phone line. He remembers you, and every caller shares his island, live.</p>
 </section>
 
-<section class="scene arch" id="s-arch">
-  <h2 class="serif">One call, end to end</h2>
+<section class="scene bg" id="s-live">
+  <h2 class="h serif">Strangers on two phones, one island</h2>
+  <div class="ph" id="lv-a" style="left:200px"><div class="who">Caller 1</div><div class="n">presses 5</div><div class="say">their bell rings on Merrow Rock</div></div>
+  <div class="ph" id="lv-b" style="left:1420px"><div class="who">Caller 2</div><div class="n">hears it</div><div class="say">“Did you hear that? Someone else is ringing the island tonight.”</div></div>
+  <svg class="isle" viewBox="0 0 400 150"><path d="M10 140c40-30 80-40 120-44 20-40 40-62 70-62s44 30 56 60c40 4 90 18 134 46z" fill="#1d3550"/><rect x="186" y="10" width="22" height="70" fill="#e9e1cc"/><rect x="183" y="0" width="28" height="16" rx="3" fill="#ffd27a"/></svg>
+  <div class="ring" id="r1"></div><div class="ring" id="r2"></div><div class="ring" id="r3"></div>
+  <div class="wl" id="lv-l" style="left:160px;top:830px;width:1600px;text-align:center">Island Durable Object knows who is on the line · RPC to each call · ConversationRelay <span style="font-family:ui-monospace,Menlo,monospace">play</span> · only a ring count crosses between calls</div>
+</section>
+
+<section class="scene bg" id="s-arch">
+  <h2 class="h serif">One call, end to end</h2>
   <div class="box" id="b1" style="left:110px;top:470px">Your phone<small>any phone, no app</small></div>
-  <div class="box tw" id="b2" style="left:520px;top:300px">Twilio number<small>voice webhook</small></div>
-  <div class="box tw" id="b3" style="left:520px;top:640px">Conversation Relay<small>Deepgram STT · ElevenLabs TTS</small></div>
-  <div class="box cf" id="b4" style="left:960px;top:300px">Worker /twiml<small>signature · caps · greeting</small></div>
+  <div class="box tw" id="b2" style="left:520px;top:300px">Twilio number<small>signed voice webhook</small></div>
+  <div class="box tw" id="b3" style="left:520px;top:640px">ConversationRelay<small>Deepgram STT · ElevenLabs TTS</small></div>
+  <div class="box cf" id="b4" style="left:960px;top:300px">Worker /twiml<small>caps · memory · greeting</small></div>
   <div class="box cf" id="b5" style="left:960px;top:640px">Durable Object<small>one per call · barge-in</small></div>
-  <div class="box cf" id="b6" style="left:1420px;top:470px">Workers AI + D1<small>Llama 3.3 · memory</small></div>
-  <div class="wire" id="w1"></div><div class="wire" id="w2"></div><div class="wire" id="w3"></div><div class="wire" id="w4"></div><div class="wire" id="w5"></div>
-  <div class="wl" id="l1" style="left:520px;top:850px;font-size:28px">WebSocket: prompt · interrupt · dtmf → text tokens</div>
+  <div class="box cf" id="b6" style="left:1420px;top:300px">Island object<small>who's on the line now</small></div>
+  <div class="box cf" id="b7" style="left:1420px;top:640px">Workers AI + D1<small>Llama 3.3 · memory</small></div>
+  <div class="wire" id="w1"></div><div class="wire" id="w2"></div><div class="wire" id="w3"></div><div class="wire" id="w4"></div><div class="wire" id="w5"></div><div class="wire" id="w6"></div>
+  <div class="wl" id="l1" style="left:520px;top:880px">WebSocket: prompt · interrupt · dtmf  →  text tokens · play · end</div>
 </section>
 
-<section class="scene mem" id="s-mem">
-  <h2 class="serif">He remembers you. The island remembers everyone.</h2>
-  <div class="card" id="c1" style="top:290px"><div class="who">Call 1 · you</div>"I'm Neha. Let's call the puffin <b>Pickle</b>. I got a <b>new puppy</b> today!"</div>
-  <div class="card" id="c2" style="top:560px"><div class="who">Call 2 · Wick, before you say a word</div>"Neha! You rang back! <b>Pickle the puffin</b> says hello. <b>Since you last rang, someone kept Old Bess burning</b>... How's the <b>new puppy</b>?"</div>
-  <div class="wl" id="l2" style="left:214px;top:860px;font-size:26px;color:#b9b09a">Your memory is yours (HMAC of your number) · other callers reach you only as anonymous island events</div>
-</section>
-
-<section class="scene stats" id="s-stats">
-  <h2 class="serif">Built for a real phone call</h2>
-  <div class="kpi" id="k1" style="left:160px"><div class="n">~450 ms</div><div class="l">median to the first model token, measured on the live Worker</div></div>
-  <div class="kpi" id="k2" style="left:740px"><div class="n">0 ms</div><div class="l">model wait on the greeting: it ships in the TwiML, personalised</div></div>
-  <div class="kpi" id="k3" style="left:1320px"><div class="n">1 island</div><div class="l">shared by every caller: what you do, the next caller hears about</div></div>
+<section class="scene bg" id="s-stats">
+  <h2 class="h serif">Built for a real phone call</h2>
+  <div class="kpi" id="k1" style="left:160px"><div class="n">~450 ms</div><div class="l">median to the first model token on the live Worker; 8B model races in after 1.5 s</div></div>
+  <div class="kpi" id="k2" style="left:740px"><div class="n">0 ms</div><div class="l">model wait on the greeting: it ships personalised in the TwiML</div></div>
+  <div class="kpi" id="k3" style="left:1320px"><div class="n">34 + 95</div><div class="l">end-to-end calls and unit tests on every pull request</div></div>
 </section>
 
 <section class="scene end" id="s-end">
   <h1 class="serif">Ring Wick tonight</h1>
   <div class="num">+1 831 777 2747</div>
   <p>He's kept the lamp lit for you.</p>
-  <p class="repo">github.com/lcbasu/merrow-rock · MIT</p>
+  <p class="repo">github.com/lcbasu/merrow-rock · MIT · Twilio ConversationRelay + Cloudflare</p>
 </section>
 
-<section class="scene" id="s-caption"><div class="cap" id="cap"></div></section>
-
+<script>
+  window.CALL_NAMES = { agent: "Wick", caller: "Lokesh" };
+  window.CALL_NUMBER = "+1 831 777 2747";
+  window.EVENT_HTML = {
+    farbell: "A bell from the far shore: another caller pressed a key",
+    storm: "The storm, played before Wick picks up",
+  };
+</script>
+<script src="build/timeline.js"></script>
 <script>
 (function () {
   const $ = (id) => document.getElementById(id);
   const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
   const ease = (x) => { x = clamp(x); return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
   const show = (el, p, dy = 24) => { el.style.opacity = p; el.style.transform = `translateY(${(1 - p) * dy}px)`; };
-
-  // Scene lengths in seconds. Live-call footage sits between these in the edit (see script.json).
-  const ORDER = ["title", "arch", "mem", "stats", "end"];
-  const LEN = { title: 4.5, arch: 13, mem: 9, stats: 8, end: 7 };
-  const T = {}; let acc = 0;
-  for (const id of ORDER) { T[id] = { start: acc, len: LEN[id] }; acc += LEN[id]; }
-  window.TIMELINE = { order: ORDER, T, total: acc };
-
-  // Captions for the live-call clips (edit them to match the real call once recorded).
-  window.CAPTIONS = [];
-
   function wire(el, x1, y1, x2, y2, p) {
     const len = Math.hypot(x2 - x1, y2 - y1), ang = Math.atan2(y2 - y1, x2 - x1);
     el.style.left = x1 + "px"; el.style.top = y1 + "px"; el.style.width = len * clamp(p) + "px";
     el.style.transform = `rotate(${ang}rad)`; el.style.opacity = p > 0 ? 1 : 0;
   }
-
-  window.seek = function (t, only) {
-    // the beam sweeps slowly all film long
+  // The lighthouse belongs to the title and end cards.
+  window.BACKDROP = (t) => {
+    const b = (window.FILM.beats.find((x) => t >= x.start && t < x.start + x.len) || {});
+    const lit = b.id === "title" || b.id === "end" ? 1 : 0;
     $("beam").style.transform = `rotate(${Math.sin(t * 0.6) * 9 + 180}deg)`;
-    // The lighthouse belongs to the title and end cards; it steps aside for diagrams and cards.
-    const cur = only || ORDER.find((id) => t >= T[id].start && t < T[id].start + T[id].len) || "end";
-    const lit = cur === "title" || cur === "end" ? 1 : 0;
-    $("tower").style.opacity = lit; $("beam").style.opacity = lit ? 0.55 + 0.25 * Math.sin(t * 1.7) : 0.18;
-    for (const id of ORDER) {
-      const s = T[id], el = $("s-" + id);
-      const u = only ? (only === id ? t : -1) : t - s.start;
-      const on = u >= 0 && u <= s.len;
-      el.style.opacity = on ? clamp(Math.min(u / 0.5, (s.len - u) / 0.5)) : 0;
-      if (!on) continue;
-      if (id === "title") { show(el.querySelector("h1"), ease(u / 1.2)); show(el.querySelector("p"), ease((u - 0.6) / 1.2)); }
-      if (id === "arch") {
-        ["b1", "b2", "b3", "b4", "b5", "b6"].forEach((b, i) => show($(b), ease((u - 0.4 - i * 0.9) / 0.8)));
-        const W = [[454, 530, 520, 360], [692, 420, 692, 640], [864, 360, 960, 360], [864, 700, 960, 700], [1304, 700, 1420, 530]];
-        W.forEach((w, i) => wire($("w" + (i + 1)), ...w, (u - 1.2 - i * 1.1) / 0.8));
-        show($("l1"), ease((u - 7) / 1));
-      }
-      if (id === "mem") { show($("c1"), ease((u - 0.3) / 1)); show($("c2"), ease((u - 2.6) / 1)); show($("l2"), ease((u - 5) / 1)); }
-      if (id === "stats") ["k1", "k2", "k3"].forEach((k, i) => show($(k), ease((u - 0.4 - i * 1.2) / 1)));
-    }
-    // caption overlay (only when asked): window.seek(t, "caption")
-    const cap = $("s-caption");
-    if (only === "caption") {
-      const c = window.CAPTIONS.find((c) => t >= c.from && t < c.to);
-      cap.style.opacity = c ? 1 : 0; $("cap").innerHTML = c ? c.html : "";
-      for (const id of ["sky", "beam", "tower", "sea"]) $(id).style.display = "none";
-      document.body.style.background = "transparent"; document.documentElement.style.background = "transparent";
-    } else cap.style.opacity = 0;
+    $("tower").style.opacity = lit; $("beam").style.opacity = lit ? 0.55 + 0.25 * Math.sin(t * 1.7) : 0;
   };
-  window.seek(0);
+  window.SCENES = {
+    title: (u) => { show($("s-title").querySelector("h1"), ease(u / 1.1)); show($("s-title").querySelector("p"), ease((u - 0.5) / 1.1)); },
+    live: (u) => {
+      show($("lv-a"), ease(u / 0.8)); show($("lv-b"), ease((u - 2.2) / 0.8)); show($("lv-l"), ease((u - 4) / 0.8));
+      ["r1", "r2", "r3"].forEach((id, i) => {
+        const p = clamp((u - 1 - i * 0.45) / 2.2), el = $(id), r = 60 + p * 820;
+        el.style.width = el.style.height = r + "px"; el.style.left = 350 + p * 610 - r / 2 + "px"; el.style.top = 510 - r / 2 + "px";
+        el.style.opacity = p > 0 && p < 1 ? (1 - p) * 0.9 : 0;
+      });
+    },
+    arch: (u) => {
+      ["b1", "b2", "b3", "b4", "b5", "b6", "b7"].forEach((b, i) => show($(b), ease((u - 0.3 - i * 0.7) / 0.7)));
+      const W = [[410, 520, 520, 360], [672, 420, 672, 640], [820, 360, 960, 360], [820, 700, 960, 700], [1264, 700, 1420, 700], [1264, 680, 1420, 380]];
+      W.forEach((w, i) => wire($("w" + (i + 1)), ...w, (u - 1 - i * 0.8) / 0.7));
+      show($("l1"), ease((u - 6.5) / 0.8));
+    },
+    stats: (u) => ["k1", "k2", "k3"].forEach((k, i) => show($(k), ease((u - 0.3 - i * 1) / 0.9))),
+    end: (u, len, el) => { show(el.querySelector("h1"), ease(u / 1)); show(el.querySelector(".num"), ease((u - 0.5) / 1)); },
+  };
 })();
 </script>
+<script src="engine.js"></script>
 </body>
 </html>
