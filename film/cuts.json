@@ -163,5 +163,35 @@
    "len": 6
   }
  ],
- "vocab": "Merrow Rock, Keeper Wick, Old Bess, puffin, Biscuit, Lokesh, hackathon, Odette"
+ "vocab": "Merrow Rock, Keeper Wick, Old Bess, puffin, Biscuit, Lokesh, hackathon, Odette",
+ "gallery": [
+  {
+   "name": "1-live-call",
+   "beat": 0,
+   "at": 14
+  },
+  {
+   "name": "2-barge-in",
+   "beat": 2,
+   "at": 4
+  },
+  {
+   "name": "3-far-bell",
+   "beat": 3,
+   "at": 6
+  },
+  {
+   "name": "4-call-back",
+   "beat": 5,
+   "at": 12
+  },
+  {
+   "name": "5-live-island",
+   "scene": "live"
+  },
+  {
+   "name": "6-architecture",
+   "scene": "arch"
+  }
+ ]
 }

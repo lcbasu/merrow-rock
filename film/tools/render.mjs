@@ -2,7 +2,8 @@
 // Renders film.html frame by frame in parallel 5 s chunks (a run can resume: delete a chunk to
 // redo just that chunk), joins them and adds build/audio.wav.
 //   node tools/render.mjs [workers] [height]     # 1080 (default) or 2160
-//   node tools/render.mjs stills                 # build/stills/<t>.png every 10 s, for a look
+//   node tools/render.mjs stills [t,t,...]       # build/stills/<t>.png (default every 10 s), for a look
+//   node tools/render.mjs gallery                # out/gallery/<name>.png, 3:2, for the Devpost gallery
 import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -13,7 +14,7 @@ const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), "..")
 const cuts = JSON.parse(readFileSync(path.join(root, "cuts.json"), "utf8"));
 const FPS = 30;
 const CHUNK = 5;
-const stills = process.argv[2] === "stills";
+const stills = process.argv[2] === "stills" || process.argv[2] === "gallery";
 const workers = stills ? 1 : Number(process.argv[2] || Math.max(1, os.cpus().length - 1));
 const height = Number(process.argv[3] || 1080);
 const scale = height / 1080;
@@ -35,6 +36,38 @@ async function page() {
 
 const probe = await page();
 const total = await probe.p.evaluate(() => window.TIMELINE.total);
+if (process.argv[2] === "gallery") {
+  const dir = path.join(root, "out", "gallery");
+  mkdirSync(dir, { recursive: true });
+  for (const g of cuts.gallery ?? []) {
+    // a call beat (by index among calls) at `at` seconds in, or a scene near its end
+    const t = await probe.p.evaluate((g) => {
+      const B = window.FILM.beats;
+      if (g.scene) {
+        const s = B.find((b) => b.id === g.scene);
+        return s.start + s.len * 0.85;
+      }
+      const c = B.filter((b) => b.kind === "call")[g.beat ?? 0];
+      return Math.min(c.start + (g.at ?? 6), c.start + c.len - 0.2);
+    }, g);
+    await probe.p.evaluate((t) => window.seek(t), t);
+    const png = path.join(dir, `${g.name}.full.png`);
+    await probe.p.screenshot({ path: png });
+    execFileSync("ffmpeg", [
+      "-y",
+      "-v",
+      "error",
+      "-i",
+      png,
+      "-vf",
+      "crop=1620:1080:150:0,scale=1500:1000",
+      path.join(dir, `${g.name}.png`),
+    ]);
+    console.log("gallery", g.name, t.toFixed(1));
+  }
+  await probe.browser.close();
+  process.exit(0);
+}
 if (stills) {
   mkdirSync(path.join(root, "build", "stills"), { recursive: true });
   const at = (process.argv[3] ?? "").split(",").filter(Boolean).map(Number);
